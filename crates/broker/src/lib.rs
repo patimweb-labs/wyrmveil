@@ -180,7 +180,7 @@ async fn hear(socket: &mut WebSocket) -> Option<ToBroker> {
 }
 async fn serve(b: &Broker, ip: IpAddr, mut socket: WebSocket) {
     match timeout(Duration::from_secs(10), hear(&mut socket)).await {
-        Ok(Some(ToBroker::Create)) => host(b, socket).await,
+        Ok(Some(ToBroker::Create {})) => host(b, socket).await,
         Ok(Some(ToBroker::Claim { code })) => helper(b, ip, &code, socket).await,
         _ => close(&mut socket, "Unerwartete Nachricht").await,
     }

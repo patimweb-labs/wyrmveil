@@ -8,7 +8,6 @@ publish.workspace = true
 [dependencies]
 anyhow.workspace = true
 futures-util.workspace = true
-serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 tokio-tungstenite.workspace = true
@@ -16,4 +15,5 @@ wyrmveil-rtc.workspace = true
 wyrmveil-session.workspace = true
 
 [dev-dependencies]
+axum.workspace = true
 wyrmveil-broker.workspace = true

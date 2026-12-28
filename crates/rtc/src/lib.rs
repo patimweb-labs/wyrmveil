@@ -175,6 +175,14 @@ impl Peer {
         ensure!(s == PeerConnectionState::Connected, "Keine Verbindung");
         Ok(())
     }
+    pub fn is_connected(&self) -> Result<bool> {
+        let s = *self.state.borrow();
+        ensure!(
+            !matches!(s, PeerConnectionState::Failed | PeerConnectionState::Closed),
+            "Keine Verbindung"
+        );
+        Ok(s == PeerConnectionState::Connected)
+    }
     /// Read from the finished handshake, not from what the broker passed on.
     pub async fn identities(&self) -> Result<Identities> {
         let all = self.pc.get_stats().await?;

@@ -2239,8 +2239,8 @@ name = "wyrmveil-client"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "axum",
  "futures-util",
- "serde",
  "serde_json",
  "tokio",
  "tokio-tungstenite 0.26.2",
@@ -2263,8 +2263,8 @@ dependencies = [
 name = "wyrmveil-session"
 version = "0.1.0"
 dependencies = [
- "anyhow",
  "serde",
+ "serde_json",
  "subtle",
 ]
 

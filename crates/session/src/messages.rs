@@ -23,13 +23,14 @@ pub struct Ice {
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+// Braces, because serde lets extra fields pass for variants without.
 pub enum ToBroker {
-    Create,
+    Create {},
     Claim { code: Code },
     Offer { sdp: String },
     Answer { sdp: String },
     Candidate { candidate: Candidate },
-    Cancel,
+    Cancel {},
 }
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -69,7 +70,27 @@ pub enum Sight {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Note {
-    Alive,
+    Alive {},
     Sight { sight: Sight },
-    End,
+    End {},
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_exact_messages_count() {
+        let note = |s: &str| serde_json::from_str::<Note>(s);
+        assert!(matches!(note(r#"{"type":"alive"}"#), Ok(Note::Alive {})));
+        for s in [
+            r#"{"type":"alive","key":"Enter"}"#,
+            r#"{"type":"key","code":28}"#,
+            r#"{"type":"sight","sight":"control"}"#,
+            "[]",
+            "",
+        ] {
+            assert!(note(s).is_err(), "{s}");
+        }
+        let m = r#"{"type":"cancel","sdp":"x"}"#;
+        assert!(serde_json::from_str::<ToBroker>(m).is_err());
+    }
 }
