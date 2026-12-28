@@ -8,7 +8,7 @@ Fernhilfe mit Einmalcode. Wer Hilfe braucht, nennt einen Code, prüft die Gegens
 | --- | --- | --- | --- |
 | ![Start](docs/start.png) | ![Code](docs/code.png) | ![Prüftext](docs/pruefen.png) | ![Einstellungen](docs/designs.png) |
 
-> **In Arbeit.** Bildschirmfreigabe und Fernsteuerung sind unter Linux auf X11 getestet, unter Wayland, Windows und macOS ist die Fernsteuerung noch experimentell. Fertige Downloads und eine unabhängige Sicherheitsprüfung stehen noch aus. Was geprüft ist, steht in [docs/STATUS.md](docs/STATUS.md).
+> **Frühe Version zum Ausprobieren.** Bildschirmfreigabe und Fernsteuerung sind unter Linux auf X11 getestet, unter Wayland, Windows und macOS ist die Fernsteuerung noch experimentell. Eine unabhängige Sicherheitsprüfung steht noch aus. Was geprüft ist, steht in [docs/STATUS.md](docs/STATUS.md).
 
 - **Einmalcode:** zwölf Ziffern, fünf Minuten gültig, nur einmal benutzbar. Wer rät, wird schnell gebremst.
 - **Geprüfte Gegenstelle:** Der Helfer schickt einen Prüftext über einen anderen Weg, zum Beispiel per Messenger. Passt er nicht zur Verbindung, endet die Sitzung sofort.
@@ -18,6 +18,16 @@ Fernhilfe mit Einmalcode. Wer Hilfe braucht, nennt einen Code, prüft die Gegens
 - **Tray und Autostart:** Beim Schließen läuft die App im Tray weiter, eine laufende Freigabe pausiert dabei. Der Autostart ist anfangs aus.
 - **Sprachen:** Deutsch, Englisch, Französisch, Spanisch, Italienisch, Portugiesisch, Niederländisch, Polnisch, Tschechisch, Rumänisch, Schwedisch und Ukrainisch.
 - **Designs:** Wyrmchime, Königreich, Ödland und Blutpakt, dieselben wie in [Wyrmchime](https://github.com/patimweb-labs/wyrmchime).
+
+## Herunterladen
+
+| System | Datei | Starten |
+| --- | --- | --- |
+| Windows | [Wyrmveil-Windows-x86_64.exe](https://github.com/patimweb-labs/wyrmveil/releases/latest/download/Wyrmveil-Windows-x86_64.exe) | Datei starten. Beim ersten Mal „Weitere Informationen“ und „Trotzdem ausführen“ wählen |
+| macOS | [Apple-Chip](https://github.com/patimweb-labs/wyrmveil/releases/latest/download/Wyrmveil-macOS-Apple.zip) · [Intel](https://github.com/patimweb-labs/wyrmveil/releases/latest/download/Wyrmveil-macOS-Intel.zip) | Entpacken und in „Programme“ legen. Beim ersten Mal unter Systemeinstellungen → Datenschutz & Sicherheit erlauben |
+| Linux | [Wyrmveil-Linux-x86_64.tar.gz](https://github.com/patimweb-labs/wyrmveil/releases/latest/download/Wyrmveil-Linux-x86_64.tar.gz) | Entpacken und `./einrichten.sh` ausführen. Gebaut auf Ubuntu 24.04 |
+
+Die Pakete sind noch nicht signiert, daher die Rückfragen. Die Prüfsummen stehen beim [Release](https://github.com/patimweb-labs/wyrmveil/releases/latest). Beide Seiten brauchen denselben [Vermittler](#vermittler).
 
 ## So läuft eine Sitzung
 

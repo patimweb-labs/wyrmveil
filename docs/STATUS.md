@@ -1,6 +1,6 @@
 # Stand
 
-Stand 28.12.2026, Version 0.1.0. Die Bildschirmübertragung wurde auf X11 und KDE Wayland getestet. Kein Release, nicht unabhängig geprüft.
+Stand 28.12.2026, Version 0.1.0. Die Bildschirmübertragung wurde auf X11 und KDE Wayland getestet. Das erste Release dient dem Ausprobieren, nicht unabhängig geprüft.
 
 ## V0 · Machbarkeit: Kern auf Linux nachgewiesen
 
