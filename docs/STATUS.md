@@ -9,7 +9,7 @@ Stand 28.12.2026, Version 0.1.0. Es gibt noch keine App und keine Bildschirmfrei
 | RTC-Stack direkt und über erzwungenes TURN | bestanden, siehe [RTC.md](RTC.md) |
 | Zugriff auf die wirklich verwendeten Fingerprints | bestanden, auch gegen einen manipulierten Vermittler |
 | Rust-Workspace | `rtc`, `session`, `broker` und `client` (Ablauf ohne Fenster). `platform` und `desktop` fehlen noch. |
-| CI | `.github/workflows/pruefen.yml`, noch nie gelaufen |
+| CI | `.github/workflows/pruefen.yml`, läuft auf GitHub, sobald der Spiegel aus Gitea eingerichtet ist |
 | TailRTC-Sender messen | offen |
 | Hardwarepfade, Windows, macOS, Lizenzen der Plattformen | offen |
 
