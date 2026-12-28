@@ -31,7 +31,9 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-24.04, name: Linux }
-          - { os: macos-15, name: Apple }
+          # Apple-Chips hat GitHub oft nicht frei. Der Intel-Mac baut mit, die
+          # Tests für Apple laufen in pruefen.yml.
+          - { os: macos-15-intel, name: Apple, target: aarch64-apple-darwin }
           - { os: macos-15-intel, name: Intel }
           - { os: windows-2025, name: Windows }
     runs-on: ${{ matrix.os }}
@@ -47,8 +49,17 @@ jobs:
           echo "CC=clang-21" >> "$GITHUB_ENV"
           echo "CXX=clang++-21" >> "$GITHUB_ENV"
       - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
-      - run: cargo test --workspace --locked
-      - run: cargo build --release --locked -p wyrmveil
+      - if: ${{ !matrix.target }}
+        run: |
+          cargo test --workspace --locked
+          cargo build --release --locked -p wyrmveil
+      - if: matrix.target
+        run: |
+          rustup target add ${{ matrix.target }}
+          cargo build --release --locked -p wyrmveil --target ${{ matrix.target }}
+          mkdir -p target/release
+          cp target/${{ matrix.target }}/release/wyrmveil target/release/
+          lipo -archs target/release/wyrmveil | grep -x arm64
       - if: runner.os == 'Linux'
         run: |
           d=Wyrmveil-Linux-x86_64
