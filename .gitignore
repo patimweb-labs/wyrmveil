@@ -1,0 +1,10 @@
+/target/
+/dist/
+/daten/
+.env
+*.key
+*.pem
+*.sqlite3*
+*.log
+*.pcap
+.DS_Store
