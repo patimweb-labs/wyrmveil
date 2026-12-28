@@ -3,3 +3,7 @@
 *.ico binary
 *.ttf binary
 *.onnx binary
+
+*.png binary
+*.ico binary
+*.ttf binary

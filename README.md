@@ -1,8 +1,8 @@
 # Wyrmveil · Fernhilfe mit Einmalcode
 
-> **In Arbeit, noch nicht benutzbar.** Es gibt noch keine App und keine Version zum Herunterladen, und die Sicherheit ist nicht unabhängig geprüft. Dieser Text beschreibt das Ziel, den wirklichen Stand zeigt [docs/STATUS.md](docs/STATUS.md).
+> **In Arbeit, noch nicht benutzbar.** Es gibt eine erste App zum Zusehen, aber noch keine Version zum Herunterladen, und die Sicherheit ist nicht unabhängig geprüft. Dieser Text beschreibt das Ziel, den wirklichen Stand zeigt [docs/STATUS.md](docs/STATUS.md).
 
-**Planungsstand für Claude · kein ausführbares Produkt.** Ziel ist eine native Rust-App mit zwei Rollen und einem selbst betreibbaren Vermittlungsserver. Eine Person ruft an, nennt ihren Code, prüft die Gegenstelle und entscheidet selbst, was der Helfer sehen und bedienen darf. Weder WyrmLink noch Wyrmchime sind Voraussetzung.
+Ziel ist eine native Rust-App mit zwei Rollen und einem selbst betreibbaren Vermittlungsserver. Eine Person ruft an, nennt ihren Code, prüft die Gegenstelle und entscheidet selbst, was der Helfer sehen und bedienen darf. Weder WyrmLink noch Wyrmchime sind Voraussetzung.
 
 ## So fühlt sich eine Sitzung an
 
