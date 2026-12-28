@@ -21,6 +21,7 @@ pub struct Program {
     pub id: &'static str,
     pub name: &'static str,
     /// Reverse domain name for macOS.
+    #[cfg_attr(windows, allow(dead_code))]
     pub bundle: &'static str,
 }
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -31,7 +31,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libglib2.0-dev
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libglib2.0-dev
+          # libwebrtc verlangt mindestens Clang 21, Ubuntu 24.04 bringt 18 mit.
+          curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
+          sudo bash "$RUNNER_TEMP/llvm.sh" 21
+          echo "CC=clang-21" >> "$GITHUB_ENV"
+          echo "CXX=clang++-21" >> "$GITHUB_ENV"
       - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
       - run: cargo fmt --check
       - run: cargo clippy --workspace --locked --all-targets -- -D warnings

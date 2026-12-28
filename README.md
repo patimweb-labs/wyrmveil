@@ -28,7 +28,7 @@ Fernhilfe mit Einmalcode. Wer Hilfe braucht, nennt einen Code, prüft die Gegens
 
 ## Ausprobieren
 
-Rust 1.100 (wird über `rust-toolchain.toml` gewählt) und ein C++-Compiler. Unter Linux zusätzlich die Entwicklungspakete von GLib, bei Debian und Ubuntu `libglib2.0-dev`.
+Rust 1.100 (wird über `rust-toolchain.toml` gewählt) und ein C++-Compiler. Unter Linux muss das Clang ab Version 21 sein, bei Bedarf über `CC` und `CXX` gewählt. Dazu die Entwicklungspakete von GLib, bei Debian und Ubuntu `libglib2.0-dev`.
 
 ```bash
 cargo run -p wyrmveil-broker    # Vermittler auf Port 8080
