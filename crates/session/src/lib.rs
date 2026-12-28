@@ -1,0 +1,15 @@
+//! Rules of a session, without network and without window.
+mod code;
+mod host;
+mod messages;
+pub use code::Code;
+pub use host::{Check, Host, Phase, Refused, check_text};
+pub use messages::{Candidate, Ice, Note, Role, Sight, ToBroker, ToClient};
+use std::time::Duration;
+
+/// How long a code can be used.
+pub const CODE_LIFE: Duration = Duration::from_secs(300);
+/// Without a sign of life for this long, a session ends.
+pub const SILENCE: Duration = Duration::from_secs(5);
+/// Largest message through the broker. An offer has a few kilobytes.
+pub const LARGEST: usize = 32 << 10;
