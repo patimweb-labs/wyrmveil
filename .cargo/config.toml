@@ -1,0 +1,4 @@
+# libwebrtc ist für Windows mit der statischen Laufzeit gebaut. Beides zu
+# mischen lehnt der Linker ab.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
