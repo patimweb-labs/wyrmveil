@@ -1,25 +1,56 @@
-# Wyrmveil · Fernhilfe mit Einmalcode
+# Wyrmveil
 
-> **In Arbeit, noch nicht benutzbar.** Es gibt eine erste App zum Zusehen, aber noch keine Version zum Herunterladen, und die Sicherheit ist nicht unabhängig geprüft. Dieser Text beschreibt das Ziel, den wirklichen Stand zeigt [docs/STATUS.md](docs/STATUS.md).
+Fernhilfe mit Einmalcode. Wer Hilfe braucht, nennt einen Code, prüft die Gegenstelle und entscheidet dann selbst, was der Helfer sieht. Das Bild läuft verschlüsselt und nach Möglichkeit direkt zwischen beiden Rechnern, den Vermittler betreibst du selbst. Gebaut in Rust für Windows, macOS und Linux.
 
-Ziel ist eine native Rust-App mit zwei Rollen und einem selbst betreibbaren Vermittlungsserver. Eine Person ruft an, nennt ihren Code, prüft die Gegenstelle und entscheidet selbst, was der Helfer sehen und bedienen darf. Weder WyrmLink noch Wyrmchime sind Voraussetzung.
+![Der Helfer sieht den freigegebenen Bildschirm](docs/main.png)
 
-## So fühlt sich eine Sitzung an
+| Start | Code nennen | Gegenstelle prüfen | Einstellungen |
+| --- | --- | --- | --- |
+| ![Start](docs/start.png) | ![Code](docs/code.png) | ![Prüftext](docs/pruefen.png) | ![Einstellungen](docs/designs.png) |
 
-1. **Hilfe erhalten** zeigt „Dein Code“, etwa `4821 7093 1650` (Beispiel), Kopieren, Restzeit und „Neu erzeugen“. Kein Mitschnitt, kein Bildschirmzugriff beim Start. **Hilfe geben** bietet ein einziges Eingabefeld, das Leerzeichen und Einfügen versteht. Beide sehen den gewählten Servernamen.
-2. Nach der Kopplung zeigt der Helfer einen Prüfwert an und liest ihn am Telefon vor. Der Gastgeber gibt ihn lokal ein, wählt Fenster oder Bildschirm und sieht eine lokale Vorschau. „Nur ansehen“ startet die Übertragung. Namen sind selbst angegeben und entsprechend zu kennzeichnen.
-3. Der Helfer kann „Steuerung anfragen“. Nur der Gastgeber schaltet Maus und Tastatur separat frei. Sichtbare, immer erreichbare Leiste am Zielgerät mit Name, Dauer, Berechtigung, **Privatpause** und **Beenden**. Im Kompaktmodus bleiben Pause und Stopp sichtbar. Beim Helfer zeigt eine schmale Leiste Skalierung, Qualität, Direkt/Relay, Verzögerung und Rechte.
-4. **Installation begleiten** beendet Eingaberechte und schaltet das Bild beim Helfer auf eine neutrale Fläche. Der lokale Benutzer wählt und startet das Installationsprogramm, authentifiziert sich ggf. mit einem separaten Administratorkonto im Systemdialog und setzt die Ansicht bewusst fort. Keine Rückkehr zur Steuerung ohne neue Erlaubnis.
-5. Beim Beenden verschwinden Bild und Code. Beide sehen Dauer und gewährte Rechte. Ein erneuter Versuch beginnt mit neuem Code.
+> **In Arbeit.** Die App kann auf Linux einen Bildschirm zeigen, der Helfer sieht zu. Fernsteuerung, fertige Downloads und eine unabhängige Sicherheitsprüfung fehlen noch. Was geprüft ist, steht in [docs/STATUS.md](docs/STATUS.md).
 
-Visuell an Wyrmchime anlehnen. Graphit, helle Schrift, violetter Schleier als Symbol, Türkis für aktive Ansicht, Bernstein für Steuerung, Rot für Stopp. Zustände zusätzlich mit Text und Form vermitteln. Helle Variante, deutsche und englische Texte, Tastaturbedienung und 200 % Skalierung einplanen.
+- **Einmalcode:** zwölf Ziffern, fünf Minuten gültig, nur einmal benutzbar. Wer rät, wird schnell gebremst.
+- **Geprüfte Gegenstelle:** Der Helfer schickt einen Prüftext über einen anderen Weg, zum Beispiel per Messenger. Passt er nicht zur Verbindung, endet die Sitzung sofort.
+- **Erst Vorschau, dann Freigabe:** Vorher geht kein einziges Bild hinaus. Pause und Ende wirken sofort.
+- **Nur ansehen:** Eingaben des Helfers haben keine Wirkung, auch nicht mit einer veränderten App.
+- **Tray und Autostart:** Beim Schließen läuft die App im Tray weiter, eine laufende Freigabe pausiert dabei. Der Autostart ist anfangs aus.
+- **Sprachen:** Deutsch, Englisch, Französisch, Spanisch, Italienisch, Portugiesisch, Niederländisch, Polnisch, Tschechisch, Rumänisch, Schwedisch und Ukrainisch.
+- **Designs:** Wyrmchime, Königreich, Ödland und Blutpakt, dieselben wie in [Wyrmchime](https://github.com/patimweb-labs/wyrmchime).
 
-## Was „als Admin“ hier bedeutet
+## So läuft eine Sitzung
 
-V1 deckt betreute Installationen bei anwesendem Benutzer ab. Der Helfer kann Programme im normalen Benutzerkontext bedienen. Das ist weitreichender Zugriff auf Dateien und Anwendungen, darauf vor Zustimmung hinweisen. Für UAC, macOS-Autorisierung und polkit bleibt die Anmeldung lokal. Kein Passwortfeld in Wyrmveil, kein Shell-Kanal, kein Dienst mit dauerhaften Administratorrechten, keine Fernentsperrung.
+1. Beide tragen denselben Server ein.
+2. Wer Hilfe braucht, wählt **Code erzeugen** und nennt den Code, zum Beispiel am Telefon.
+3. Der Helfer gibt ihn ein, wählt **Verbinden** und schickt den angezeigten Prüftext zurück.
+4. Wer Hilfe braucht, fügt den Prüftext ein, wählt Bildschirm oder Fenster und sieht zuerst selbst die Vorschau.
+5. **Freigeben** zeigt das Bild, **Pause** und das rote Kreuz nehmen es wieder weg.
 
-**Offener Bedarf für verwaltete Geräte** ist eine Installation durch einen entfernten Administrator ohne lokale Passworteingabe. Als eigene Ausbaustufe einen angebundenen, bereits eingerichteten Geräteverwaltungsdienst prüfen. Administrator mit MFA meldet sich dort an, wählt ein zugelassenes Paket und ein verwaltetes Gerät. Lokal Paket, Herausgeber und Vorgang anzeigen und bestätigen. Nur Status zurückliefern. Vor Umsetzung Anbieter, Organisationsrechte, Audit und Rücknahme separat abnehmen. Auf privaten Geräten ohne Geräteverwaltung bleibt der lokale Weg.
+## Ausprobieren
 
-## Übergabe
+Rust 1.100 (wird über `rust-toolchain.toml` gewählt) und ein C++-Compiler. Unter Linux zusätzlich die Entwicklungspakete von GLib, bei Debian und Ubuntu `libglib2.0-dev`.
 
-[Implementierungsauftrag und Abnahme](CLAUDE.md) · [Technik und Sicherheitsgrenzen](ARCHITEKTUR.md)
+```bash
+cargo run -p wyrmveil-broker    # Vermittler auf Port 8080
+cargo run -p wyrmveil           # App, für die Gegenseite auf demselben Rechner:
+WYRMVEIL_PROFILE=/tmp/helfer cargo run -p wyrmveil
+```
+
+Als Server in beiden Apps `ws://127.0.0.1:8080/v1/session` eintragen. Unverschlüsselt geht nur zum eigenen Rechner, sonst reicht der Name des Servers, und die App verbindet sich mit `wss://`.
+
+## Vermittler
+
+Er bringt beide Seiten zusammen und sieht weder Bild noch Prüftext. Davor gehört ein Proxy mit HTTPS und eingeschalteten WebSockets.
+
+| Variable | Wirkung |
+| --- | --- |
+| `WYRMVEIL_PROXY` | `1`, wenn ein Proxy davor steht. Dann zählt für die Bremse die Adresse aus `X-Forwarded-For` |
+| `WYRMVEIL_TURN_URLS` | Adressen eines TURN-Servers wie coturn, durch Leerzeichen getrennt. Nötig, wenn keine direkte Verbindung zustande kommt |
+| `WYRMVEIL_TURN_GEHEIMNIS` | Gemeinsames Geheimnis mit dem TURN-Server, mindestens 32 Zeichen |
+| `WYRMVEIL_PROFILE` | Ordner für die Einstellungen der App |
+
+## Mehr
+
+[Stand und Prüfungen](docs/STATUS.md) · [Ziel](docs/PLAN.md) · [Technik und Sicherheitsgrenzen](ARCHITEKTUR.md) · [Wahl des Videowegs](docs/RTC.md)
+
+Entwickelt auf Gitea, hier gespiegelt. Lizenz: GPL-3.0-only. Schriften und Symbole stehen unter eigenen freien Lizenzen, siehe `crates/desktop/assets/`.

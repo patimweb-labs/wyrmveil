@@ -1,6 +1,6 @@
 # Arbeitsauftrag · Wyrmveil
 
-Lies README.md und ARCHITEKTUR.md. Arbeite nur in diesem Projekt, ../tailremote und ../wyrmchime sind Referenzen. Beginne mit V0 und V1. Ziel des ersten Durchlaufs ist eine echte, ausdrücklich freigegebene Nur-Ansicht zwischen zwei Testgeräten. Vor jedem nächsten Schritt Ergebnisse, reproduzierbare Befehle und offene Plattformfragen in docs/STATUS.md festhalten. Nur in autorisierten Testumgebungen arbeiten.
+Lies docs/PLAN.md und ARCHITEKTUR.md. Arbeite nur in diesem Projekt, ../tailremote und ../wyrmchime sind Referenzen. Beginne mit V0 und V1. Ziel des ersten Durchlaufs ist eine echte, ausdrücklich freigegebene Nur-Ansicht zwischen zwei Testgeräten. Vor jedem nächsten Schritt Ergebnisse, reproduzierbare Befehle und offene Plattformfragen in docs/STATUS.md festhalten. Nur in autorisierten Testumgebungen arbeiten.
 
 ## Reihenfolge und Abnahme
 
