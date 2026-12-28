@@ -1,0 +1,87 @@
+# Baut die fertigen Pakete. Nur ein Tag wie v0.1.0 veröffentlicht sie.
+# Getaggt wird in Gitea, der Spiegel bringt den Tag hierher.
+name: Pakete
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pruefen:
+    if: github.server_url == 'https://github.com'
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-audit
+      - run: cargo audit
+      - if: startsWith(github.ref, 'refs/tags/v')
+        name: Tag und Version müssen übereinstimmen
+        run: grep -qx "version = \"${GITHUB_REF_NAME#v}\"" Cargo.toml
+  paket:
+    if: github.server_url == 'https://github.com'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, name: Linux }
+          - { os: macos-15, name: Apple }
+          - { os: macos-15-intel, name: Intel }
+          - { os: windows-2025, name: Windows }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libglib2.0-dev
+          # libwebrtc verlangt mindestens Clang 21, Ubuntu 24.04 bringt 18 mit.
+          curl -fsSL https://apt.llvm.org/llvm.sh -o "$RUNNER_TEMP/llvm.sh"
+          sudo bash "$RUNNER_TEMP/llvm.sh" 21
+          echo "CC=clang-21" >> "$GITHUB_ENV"
+          echo "CXX=clang++-21" >> "$GITHUB_ENV"
+      - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked -p wyrmveil
+      - if: runner.os == 'Linux'
+        run: |
+          d=Wyrmveil-Linux-x86_64
+          mkdir -p dist "$d"
+          cp target/release/wyrmveil crates/desktop/assets/icon.png packaging/wyrmveil.desktop LICENSE "$d/"
+          cp packaging/linux.sh "$d/einrichten.sh"
+          tar czf "dist/$d.tar.gz" "$d"
+      - if: runner.os == 'macOS'
+        run: bash packaging/macos.sh ${{ matrix.name }}
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          mkdir dist
+          Copy-Item target/release/wyrmveil.exe dist/Wyrmveil-Windows-x86_64.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Wyrmveil-${{ matrix.name }}
+          path: dist/
+          if-no-files-found: error
+  release:
+    # Erst wenn alle vier Pakete gebaut und geprüft sind.
+    if: github.server_url == 'https://github.com' && startsWith(github.ref, 'refs/tags/v')
+    needs: [pruefen, paket]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: |
+          cd dist
+          sha256sum Wyrmveil-Windows-x86_64.exe Wyrmveil-macOS-Apple.zip Wyrmveil-macOS-Intel.zip Wyrmveil-Linux-x86_64.tar.gz > SHA256SUMS
+          extra=()
+          if [[ "$GITHUB_REF_NAME" == *-* ]]; then extra+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "${extra[@]}" * --verify-tag --generate-notes --title "Wyrmveil ${GITHUB_REF_NAME#v}"

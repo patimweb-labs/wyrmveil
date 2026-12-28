@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Wyrmveil
+GenericName=Remote Help
+GenericName[de]=Fernhilfe
+Comment=Show your screen and get help
+Comment[de]=Bildschirm zeigen und Hilfe bekommen
+Exec=wyrmveil
+Icon=wyrmveil
+StartupWMClass=wyrmveil
+Categories=Network;RemoteAccess;
+Terminal=false
