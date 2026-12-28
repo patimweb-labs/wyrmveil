@@ -1,5 +1,5 @@
-use crate::{SILENCE, Sight};
-use std::time::Instant;
+use crate::{Input, Rights, SILENCE, Sight};
+use std::time::{Duration, Instant};
 use subtle::ConstantTimeEq;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,13 +36,32 @@ pub struct Host {
     phase: Phase,
     expected: String,
     alive: Option<Instant>,
+    /// Does this source allow more than watching?
+    possible: bool,
+    rights: Rights,
+    /// Changes with every permission and every end of one. Input that is still
+    /// on its way then carries an old number.
+    turn: u32,
+    last: Option<Instant>,
+    /// Start of the present second and what has arrived in it.
+    flood: Option<(Instant, u32)>,
 }
+/// After the last input of the helper, for this long nothing can be allowed: a
+/// click that is still in a queue of the system must not press our buttons.
+const SETTLE: Duration = Duration::from_secs(1);
+/// More in one second is no human.
+const FLOOD: u32 = 400;
 impl Default for Host {
     fn default() -> Self {
         Self {
             phase: Phase::Idle,
             expected: String::new(),
             alive: None,
+            possible: false,
+            rights: Rights::default(),
+            turn: 0,
+            last: None,
+            flood: None,
         }
     }
 }
@@ -102,16 +121,76 @@ impl Host {
             Ok(Check::Different)
         }
     }
-    /// Shows the chosen source. The connection must still be the checked one.
-    pub fn release(&mut self, now_text: &str) -> Result<(), Refused> {
+    /// Shows the chosen source, for watching only. The connection must still be
+    /// the checked one.
+    pub fn release(&mut self, now_text: &str, possible: bool, now: Instant) -> Result<(), Refused> {
         if now_text != self.expected {
             self.phase = Phase::Ended;
             return Err(Refused);
         }
-        self.go(&[Phase::Preview, Phase::Paused], Phase::Viewing)
+        if !self.settled(now) {
+            return Err(Refused);
+        }
+        self.go(&[Phase::Preview, Phase::Paused], Phase::Viewing)?;
+        self.forbid();
+        self.possible = possible;
+        Ok(())
     }
     pub fn pause(&mut self) -> Result<(), Refused> {
-        self.go(&[Phase::Viewing], Phase::Paused)
+        self.go(&[Phase::Viewing], Phase::Paused)?;
+        self.forbid();
+        Ok(())
+    }
+    /// What the helper may do right now. Nothing without a visible picture.
+    pub fn rights(&self) -> Rights {
+        match self.phase {
+            Phase::Viewing => self.rights,
+            _ => Rights::default(),
+        }
+    }
+    pub fn turn(&self) -> u32 {
+        self.turn
+    }
+    pub fn possible(&self) -> bool {
+        self.phase == Phase::Viewing && self.possible
+    }
+    fn settled(&self, now: Instant) -> bool {
+        self.last
+            .is_none_or(|t| now.saturating_duration_since(t) >= SETTLE)
+    }
+    /// Only from none to some. So whoever already controls cannot get more, not
+    /// even by clicking on our own window.
+    pub fn allow(&mut self, rights: Rights, now: Instant) -> Result<(), Refused> {
+        if !self.possible() || !rights.any() || self.rights().any() || !self.settled(now) {
+            return Err(Refused);
+        }
+        self.rights = rights;
+        self.turn += 1;
+        Ok(())
+    }
+    pub fn forbid(&mut self) {
+        self.rights = Rights::default();
+        self.turn += 1;
+    }
+    /// True if this may be carried out.
+    pub fn takes(&mut self, turn: u32, input: &Input, now: Instant) -> bool {
+        let rights = self.rights();
+        if !rights.any() || turn != self.turn {
+            return false;
+        }
+        let (since, n) = self.flood.unwrap_or((now, 0));
+        let fresh = now.saturating_duration_since(since) >= Duration::from_secs(1);
+        let (since, n) = if fresh { (now, 1) } else { (since, n + 1) };
+        self.flood = Some((since, n));
+        if n > FLOOD {
+            self.forbid();
+            return false;
+        }
+        let ok = input.sound() && input.allowed(rights);
+        if ok {
+            self.last = Some(now)
+        }
+        ok
     }
     pub fn end(&mut self) {
         self.phase = Phase::Ended;
@@ -136,6 +215,7 @@ impl Host {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Button, Key, Mods};
     fn texts() -> (String, String) {
         let fp = |c: &str| vec![c; 32].join(":");
         (
@@ -155,20 +235,20 @@ mod tests {
         let (good, _) = texts();
         let mut h = verifying(t);
         assert_eq!(h.sight(), Sight::Nothing);
-        assert_eq!(h.release(&good), Err(Refused));
+        assert_eq!(h.release(&good, true, t), Err(Refused));
         assert_eq!(h.check(&good[..60]), Ok(Check::Unreadable));
         assert_eq!(h.check(""), Ok(Check::Unreadable));
         // Messengers break lines.
         let broken = format!(" {}\n{} ", &good[..70], &good[70..]).to_uppercase();
         assert_eq!(h.check(&broken), Ok(Check::Same));
         assert_eq!((h.phase(), h.sight()), (Phase::Preview, Sight::Nothing));
-        h.release(&good).unwrap();
+        h.release(&good, true, t).unwrap();
         assert_eq!(h.sight(), Sight::Picture);
         h.pause().unwrap();
         assert_eq!(h.sight(), Sight::Pause);
-        h.release(&good).unwrap();
+        h.release(&good, true, t).unwrap();
         h.end();
-        assert_eq!(h.release(&good), Err(Refused));
+        assert_eq!(h.release(&good, true, t), Err(Refused));
         assert_eq!((h.wait(), h.pause()), (Err(Refused), Err(Refused)));
         assert_eq!(h.sight(), Sight::Nothing);
     }
@@ -182,7 +262,7 @@ mod tests {
         assert_eq!(h.check(&good), Err(Refused));
         let mut h = verifying(t);
         h.check(&good).unwrap();
-        assert_eq!(h.release(&bad), Err(Refused));
+        assert_eq!(h.release(&bad, true, t), Err(Refused));
         assert_eq!(h.phase(), Phase::Ended);
     }
     #[test]
@@ -197,5 +277,133 @@ mod tests {
         assert!(!h.silent(t + SILENCE));
         assert!(h.silent(t + SILENCE * 2));
         assert_eq!(h.phase(), Phase::Ended);
+    }
+    fn viewing(t: Instant, possible: bool) -> Host {
+        let mut h = verifying(t);
+        h.check(&texts().0).unwrap();
+        h.release(&texts().0, possible, t).unwrap();
+        h
+    }
+    const BOTH: Rights = Rights {
+        mouse: true,
+        keyboard: true,
+    };
+    const MOUSE: Rights = Rights {
+        mouse: true,
+        keyboard: false,
+    };
+    fn key() -> Input {
+        Input::Press {
+            key: Key::Enter,
+            mods: Mods::default(),
+        }
+    }
+    const MOVE: Input = Input::Move { x: 1, y: 2 };
+    #[test]
+    fn only_what_is_allowed_counts() {
+        let t = Instant::now();
+        let mut h = viewing(t, true);
+        assert!((0..9).all(|n| !h.takes(n, &MOVE, t)));
+        h.allow(MOUSE, t).unwrap();
+        let n = h.turn();
+        assert!(h.takes(n, &MOVE, t));
+        assert!(!h.takes(n, &key(), t));
+        assert!(!h.takes(n, &Input::Text { text: "a".into() }, t));
+        // A click with Ctrl held would be a way around it.
+        let click = |ctrl| Input::Button {
+            x: 0,
+            y: 0,
+            button: Button::Left,
+            down: true,
+            mods: Mods {
+                ctrl,
+                ..Mods::default()
+            },
+        };
+        assert!(h.takes(n, &click(false), t) && !h.takes(n, &click(true), t));
+        for bad in [
+            Input::Scroll { x: 0, y: 99 },
+            Input::Scroll { x: -128, y: 0 },
+        ] {
+            assert!(!h.takes(n, &bad, t));
+        }
+        let mut h = viewing(t, true);
+        h.allow(BOTH, t).unwrap();
+        let n = h.turn();
+        assert!(h.takes(n, &key(), t));
+        for text in [
+            String::new(),
+            "x".repeat(33),
+            "ls\n".into(),
+            "\u{1b}[A".into(),
+        ] {
+            assert!(!h.takes(n, &Input::Text { text }, t));
+        }
+        for key in [Key::F(0), Key::F(13), Key::Char('\r')] {
+            let mods = Mods::default();
+            assert!(!h.takes(n, &Input::Press { key, mods }, t));
+        }
+    }
+    #[test]
+    fn a_permission_ends_at_once_and_for_good() {
+        let t = Instant::now();
+        let later = t + SETTLE;
+        let good = texts().0;
+        for stop in [
+            |h: &mut Host| h.forbid(),
+            |h: &mut Host| h.pause().unwrap(),
+            |h: &mut Host| h.end(),
+        ] {
+            let mut h = viewing(t, true);
+            h.allow(BOTH, t).unwrap();
+            let old = h.turn();
+            assert!(h.takes(old, &key(), t));
+            stop(&mut h);
+            assert_eq!(h.rights(), Rights::default());
+            assert!(!h.takes(old, &key(), t) && !h.takes(h.turn(), &key(), t));
+            // Shown again, it is watching only.
+            if h.phase() == Phase::Paused {
+                assert_eq!(h.release(&good, true, t), Err(Refused));
+                h.release(&good, true, later).unwrap();
+            }
+            assert!(!h.rights().any());
+            // A new permission does not bring old input back.
+            if h.allow(BOTH, later).is_ok() {
+                assert!(!h.takes(old, &key(), later));
+                assert!(h.takes(h.turn(), &key(), later));
+            }
+        }
+    }
+    #[test]
+    fn the_helper_cannot_click_itself_more() {
+        let t = Instant::now();
+        let mut h = viewing(t, true);
+        h.allow(MOUSE, t).unwrap();
+        assert!(h.takes(h.turn(), &MOVE, t));
+        assert_eq!(h.allow(BOTH, t + SETTLE * 5), Err(Refused));
+        h.forbid();
+        assert_eq!(h.allow(BOTH, t + SETTLE / 2), Err(Refused));
+        h.allow(BOTH, t + SETTLE).unwrap();
+    }
+    #[test]
+    fn a_flood_ends_it() {
+        let t = Instant::now();
+        let mut h = viewing(t, true);
+        h.allow(MOUSE, t).unwrap();
+        let n = h.turn();
+        for s in 0..3 {
+            let t = t + Duration::from_secs(s);
+            assert!((0..FLOOD).all(|_| h.takes(n, &MOVE, t)));
+        }
+        assert!(!h.takes(n, &MOVE, t + Duration::from_secs(2)));
+        assert!(!h.rights().any());
+    }
+    #[test]
+    fn some_sources_are_only_for_watching() {
+        let t = Instant::now();
+        let mut h = viewing(t, false);
+        assert_eq!(h.allow(MOUSE, t), Err(Refused));
+        let mut h = verifying(t);
+        assert_eq!(h.allow(MOUSE, t), Err(Refused));
     }
 }

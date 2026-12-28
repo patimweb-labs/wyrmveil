@@ -2,12 +2,16 @@
 //! that nobody is in between.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod capture;
+mod control;
+mod hands;
 #[allow(dead_code)]
 mod icons;
 #[allow(dead_code)]
 mod lang;
 mod life;
+mod session_ui;
 mod shell;
+use session_ui::{card, endpoint, step, Dashboard};
 #[allow(dead_code)]
 mod theme;
 #[allow(dead_code)]
@@ -27,7 +31,7 @@ use widgets::*;
 use wyrmveil_client::{Do, Meeting, Session, View};
 use wyrmveil_rtc::libwebrtc::prelude::VideoBuffer;
 use wyrmveil_rtc::libwebrtc::video_stream::native::NativeVideoStream;
-use wyrmveil_session::{Code, Phase, Role};
+use wyrmveil_session::{Code, Phase, Rights, Role};
 
 const LOGO: &[u8] = include_bytes!("../assets/icon.png");
 /// Smallest and first size.
@@ -90,15 +94,6 @@ impl Profile {
         }
     }
 }
-/// People type `hilfe.example`. Whole addresses are taken as they are.
-fn address(server: &str) -> String {
-    let s = server.trim().trim_end_matches('/');
-    if s.starts_with("ws://") || s.starts_with("wss://") {
-        return s.into();
-    }
-    let s = s.strip_prefix("https://").unwrap_or(s);
-    format!("wss://{s}/v1/session")
-}
 fn notify(title: String, body: String) {
     std::thread::spawn(move || {
         let _ = notify_rust::Notification::new()
@@ -147,6 +142,7 @@ struct App {
     art: Option<TextureHandle>,
     pointers: theme::Pointers,
     profile: Profile,
+    dashboard: Dashboard,
     settings: bool,
     note: Option<(String, Instant)>,
     runtime: tokio::runtime::Runtime,
@@ -160,6 +156,10 @@ struct App {
     film: Arc<Mutex<Option<ColorImage>>>,
     film_texture: Option<TextureHandle>,
     preview_texture: Option<TextureHandle>,
+    /// The question what the helper may do is open.
+    allow: Option<Rights>,
+    asked: bool,
+    far: control::Far,
 }
 impl App {
     fn new(shell: shell::Shell) -> anyhow::Result<Self> {
@@ -177,6 +177,7 @@ impl App {
             art: None,
             pointers: Default::default(),
             profile,
+            dashboard: Dashboard::default(),
             settings: false,
             note: None,
             runtime: tokio::runtime::Runtime::new()?,
@@ -190,6 +191,9 @@ impl App {
             film: Default::default(),
             film_texture: None,
             preview_texture: None,
+            allow: None,
+            asked: false,
+            far: Default::default(),
         })
     }
     fn say(&mut self, s: String) {
@@ -215,10 +219,14 @@ impl App {
         }
     }
     fn begin(&mut self, code: Option<Code>) {
+        let Some(broker) = endpoint(&self.profile.server) else {
+            return;
+        };
         self.leave();
+        self.dashboard = Dashboard::default();
         self.profile.save();
         let m = Meeting {
-            broker: address(&self.profile.server),
+            broker,
             relay_only: self.profile.relay_only,
         };
         let _inside = self.runtime.enter();
@@ -249,6 +257,7 @@ impl App {
         self.preview_texture = None;
         self.code.clear();
         self.check.clear();
+        self.allow = None;
     }
     fn look_at(&mut self, target: Target) {
         self.pause();
@@ -262,15 +271,33 @@ impl App {
         self.normal.rescue(ui.ctx());
         self.normal.observe(ui.ctx());
         let now = self.view();
+        self.dashboard
+            .update(ui.ctx(), now.as_ref().map(|(_, v)| v.phase));
         let lost = |c: &Capture| c.lost.load(Ordering::Relaxed);
         if self.capture.as_ref().is_some_and(lost) {
             self.pause();
+            let reason = if self
+                .capture
+                .as_ref()
+                .is_some_and(|c| c.kind == Kind::System)
+            {
+                "Die Aufnahme wurde beendet"
+            } else if capture::system_asks() {
+                "Freigabe beendet. Bitte Systemrechte prüfen."
+            } else {
+                "Die Aufnahme wurde beendet"
+            };
             self.capture = None;
-            self.say(t("Die Aufnahme wurde beendet").into());
+            self.preview_texture = None;
+            self.say(t(reason).into());
         }
         if now.as_ref().is_some_and(|(_, v)| v.phase == Phase::Ended) {
             self.capture = None;
+            self.preview_texture = None;
+            self.film_texture = None;
+            self.film.lock().unwrap().take();
         }
+        self.asked_for_control(ui.ctx(), now.as_ref());
         let area = ui.max_rect();
         ui.painter().rect_filled(area, 0., look().bg);
         match now {
@@ -287,6 +314,8 @@ impl App {
         if self.settings {
             self.settings_dialog(ui.ctx())
         }
+        self.control_dialog(ui.ctx());
+        self.always_on_top(ui.ctx());
         self.toast(ui);
         let ctx = ui.ctx().clone();
         self.pointers.apply(&ctx);
@@ -297,6 +326,10 @@ impl App {
             self.note = None;
             return;
         }
+        // An area keeps the width of the text before, so this one says its own.
+        let font = TextStyle::Body.resolve(ui.style());
+        let galley = (ui.painter()).layout_no_wrap(text.clone(), font, look().text);
+        let width = (galley.size().x + 1.).min(ui.ctx().content_rect().width() - 64.);
         Area::new(Id::unique("note"))
             .anchor(Align2::CENTER_BOTTOM, vec2(0., -22.))
             .order(Order::Tooltip)
@@ -306,18 +339,24 @@ impl App {
                     .stroke(Stroke::new(1., look().edge))
                     .corner_radius(round(10))
                     .inner_margin(Margin::symmetric(16, 10))
-                    .show(ui, |ui| ui.label(text.as_str()))
+                    .show(ui, |ui| {
+                        ui.set_width(width);
+                        ui.label(text.as_str())
+                    })
             });
         ui.ctx().request_repaint_after(Duration::from_millis(500));
     }
     /// Picture on the left, one thing to do on the right.
     fn side(&mut self, ui: &mut Ui, now: Option<(Role, View)>) {
         let area = ui.max_rect();
-        let narrow = area.width() < 760.;
+        let narrow = area.width() < 800.;
         let cut = if narrow {
             pos2(area.right(), area.top() + 130.)
         } else {
-            pos2(area.left() + area.width() * 0.56, area.bottom())
+            pos2(
+                area.left() + (area.width() * 0.54).clamp(area.width() - 580., area.width() - 430.),
+                area.bottom(),
+            )
         };
         let art = Rect::from_min_max(area.min, cut);
         let p = ui.painter().with_clip_rect(art);
@@ -369,7 +408,16 @@ impl App {
                 let width = ui.available_width();
                 ui.set_width(width);
                 if !narrow {
-                    ui.add_space((inner.height() * 0.14).max(0.));
+                    ui.add_space(
+                        ((inner.height() - if now.is_none() { 565. } else { 405. }) * 0.42).max(0.),
+                    );
+                }
+                if let Some((_, v)) = &now {
+                    match v.phase {
+                        Phase::Verifying => step(ui, 2),
+                        Phase::Ended => (),
+                        _ => step(ui, 1),
+                    }
                 }
                 match now {
                     None => self.start(ui, width),
@@ -397,45 +445,60 @@ impl App {
             width,
             false,
         );
-        let ready = !self.profile.server.trim().is_empty();
-        if !ready {
+        let ready = endpoint(&self.profile.server).is_some();
+        if self.profile.server.trim().is_empty() {
             hint(ui, t("Adresse des Vermittlers, den ihr beide benutzt."));
+        } else if !ready {
+            callout(
+                ui,
+                icons::CIRCLE_ALERT,
+                look().red,
+                "Ungültige Serveradresse",
+            );
         }
-        ui.add_space(14.);
-        ui.label(title(t("Hilfe erhalten"), 17.));
-        hint(
-            ui,
-            t("Du zeigst deinen Bildschirm. Vorher prüfst du, wer zusieht und was zu sehen ist."),
-        );
-        let get = btn(icons::MONITOR_UP, "Code erzeugen", Tone::Primary).width(width);
-        if ui.add_enabled(ready, get).clicked() {
+        ui.add_space(12.);
+        let mut create = false;
+        card(ui, width, icons::MONITOR_UP, "Hilfe erhalten", |ui, w| {
+            hint(ui,t("Du zeigst deinen Bildschirm. Vorher prüfst du, wer zusieht und was zu sehen ist."));
+            ui.add_space(5.);
+            create = ui
+                .add_enabled(
+                    ready,
+                    btn(icons::KEY_ROUND, "Code erzeugen", Tone::Primary).width(w),
+                )
+                .clicked();
+        });
+        if create {
             self.begin(None);
             return;
         }
-        ui.add_space(14.);
-        ui.label(title(t("Hilfe geben"), 17.));
-        let code = field(
-            ui,
-            "code",
-            icons::KEY_ROUND,
-            &mut self.code,
-            "Code der anderen Person",
-            width,
-            false,
-        );
-        let enter = code.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
-        let give = btn(icons::EYE, "Verbinden", Tone::On).width(width);
-        let some = ready && !self.code.trim().is_empty();
-        if ui.add_enabled(some, give).clicked() || enter && some {
-            match Code::read(&self.code) {
-                Some(c) => {
-                    self.begin(Some(c));
-                    return;
-                }
-                None => self.say(t("Der Code hat zwölf Ziffern.").into()),
+        ui.add_space(8.);
+        let mut connect = None;
+        card(ui, width, icons::EYE, "Hilfe geben", |ui, w| {
+            let code = field(
+                ui,
+                "code",
+                icons::KEY_ROUND,
+                &mut self.code,
+                "Code der anderen Person",
+                w,
+                false,
+            );
+            let enter = code.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+            let parsed = Code::read(&self.code);
+            if !self.code.is_empty() && parsed.is_none() {
+                hint(ui, t("Der Code hat zwölf Ziffern."));
             }
+            let give = btn(icons::EYE, "Verbinden", Tone::On).width(w);
+            if (ui.add_enabled(ready && parsed.is_some(), give).clicked() || enter) && ready {
+                connect = parsed;
+            }
+        });
+        if let Some(c) = connect {
+            self.begin(Some(c));
+            return;
         }
-        ui.add_space(14.);
+        ui.add_space(8.);
         let more = btn(icons::SETTINGS_2, "Einstellungen", Tone::Ghost).width(width);
         if ui.add(more).clicked() {
             self.at_login = shell::login::on(life::PROGRAM);
@@ -470,6 +533,15 @@ impl App {
             let s = until.saturating_duration_since(Instant::now()).as_secs();
             let left = format!("{}:{:02}", s / 60, s % 60);
             hint(ui, &tf("Noch {} gültig", &[&left]));
+            let remain = until
+                .saturating_duration_since(Instant::now())
+                .as_secs_f32();
+            ui.add(
+                ProgressBar::new(remain / wyrmveil_session::CODE_LIFE.as_secs_f32())
+                    .desired_width(width)
+                    .desired_height(5.)
+                    .fill(if s < 30 { look().gold } else { look().mint }),
+            );
             ui.ctx().request_repaint_after(Duration::from_millis(500));
         }
         ui.add_space(8.);
@@ -501,7 +573,7 @@ impl App {
         ui.label(t("Dein Helfer sieht jetzt einen Prüftext. Lass ihn dir auf einem anderen Weg schicken, zum Beispiel per Messenger, und füge ihn hier ein."));
         ui.add_space(8.);
         let text = &mut self.check;
-        field(
+        let input = field(
             ui,
             "check",
             icons::SHIELD_CHECK,
@@ -510,7 +582,7 @@ impl App {
             width,
             false,
         );
-        if v.unreadable {
+        if v.unreadable && self.check.is_empty() {
             callout(
                 ui,
                 icons::CIRCLE_ALERT,
@@ -519,7 +591,9 @@ impl App {
             );
         }
         let go = btn(icons::CHECK, "Prüfen", Tone::Primary).width(width);
-        if ui.add_enabled(!self.check.trim().is_empty(), go).clicked() {
+        let enter = input.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter));
+        let filled = !self.check.trim().is_empty();
+        if (ui.add_enabled(filled, go).clicked() || enter) && filled {
             let text = std::mem::take(&mut self.check);
             self.act(Do::Check(text));
         }
@@ -536,16 +610,11 @@ impl App {
         ui.add_space(4.);
         ui.label(t("Schick diesen Text auf einem anderen Weg an die Person, der du hilfst, zum Beispiel per Messenger. Erst danach kann sie dir etwas zeigen."));
         ui.add_space(8.);
-        Frame::new()
-            .fill(look().bg)
-            .stroke(Stroke::new(1., look().edge))
-            .corner_radius(round(9))
-            .inner_margin(12)
-            .show(ui, |ui| {
-                ui.set_width(width - 26.);
-                let text = RichText::new(&v.check).monospace().size(12.5);
-                ui.add(Label::new(text).wrap_mode(TextWrapMode::Wrap));
-            });
+        ui.collapsing(t("Prüftext anzeigen"), |ui| {
+            ui.set_max_width(ui.available_width());
+            ui.add(Label::new(RichText::new(&v.check).monospace().size(12.5)).wrap());
+        });
+        ui.add_space(8.);
         if ui
             .add(btn(icons::COPY, "Kopieren", Tone::Primary).width(width))
             .clicked()
@@ -564,6 +633,7 @@ impl App {
         ui.label(title(t("Sitzung beendet"), 26.));
         ui.add_space(4.);
         ui.label(t(&v.end));
+        self.dashboard.summary(ui);
         ui.add_space(10.);
         if ui
             .add(btn(icons::LOG_OUT, "Zurück", Tone::Primary).width(width))
@@ -573,8 +643,7 @@ impl App {
         }
     }
     /// A bar at the bottom, the picture above it. Returns the place for it.
-    fn bar(ui: &mut Ui, body: impl FnOnce(&mut Ui)) -> Rect {
-        let area = ui.max_rect();
+    fn bar(ui: &mut Ui, area: Rect, body: impl FnOnce(&mut Ui)) -> Rect {
         let cut = area.bottom() - 72.;
         let low = Rect::from_min_max(pos2(area.left(), cut), area.max);
         ui.painter().rect_filled(low, 0., look().side);
@@ -597,10 +666,42 @@ impl App {
         let on = v.phase == Phase::Viewing;
         let have = self.preview();
         let (mut end, mut go, mut pause, mut other) = (false, false, false, false);
-        let place = Self::bar(ui, |ui| {
-            end = ui.add(icon_btn(icons::X, "Beenden", Tone::Off)).clicked();
+        let controls = v.rights.any();
+        let area = self.dashboard.strip(ui, &v, false, None);
+        let compact = area.width() < 820.;
+        let place = Self::bar(ui, area, |ui| {
+            end = ui
+                .add(if compact {
+                    icon_btn(icons::X, "Beenden", Tone::Off)
+                } else {
+                    btn(icons::X, "Beenden", Tone::Off)
+                })
+                .clicked();
             if on {
                 pause = ui.add(btn(icons::PAUSE, "Pause", Tone::Primary)).clicked();
+                if controls {
+                    let b = if compact {
+                        icon_btn(icons::MOUSE_POINTER_CLICK, "Steuerung beenden", Tone::Off)
+                    } else {
+                        btn(icons::X, "Steuerung beenden", Tone::Off)
+                    };
+                    if ui.add(b).clicked() {
+                        self.act(Do::Forbid)
+                    }
+                } else if v.possible {
+                    let tone = if v.asked { Tone::On } else { Tone::Plain };
+                    let b = if compact {
+                        icon_btn(icons::MOUSE_POINTER_CLICK, "Steuerung erlauben", tone)
+                    } else {
+                        btn(icons::MOUSE_POINTER_CLICK, "Steuerung erlauben", tone)
+                    };
+                    if ui.add(b).clicked() {
+                        self.allow = Some(Rights {
+                            mouse: true,
+                            keyboard: true,
+                        })
+                    }
+                }
             } else {
                 let label = if v.phase == Phase::Paused {
                     "Fortsetzen"
@@ -614,7 +715,10 @@ impl App {
                     other = ui.add(b).clicked();
                 }
             }
-            if on {
+            if controls {
+                let (icon, text) = control::words(v.rights, true);
+                Self::state(ui, icon, look().gold, t(text));
+            } else if on {
                 Self::state(
                     ui,
                     icons::EYE,
@@ -642,14 +746,18 @@ impl App {
         }
         if go {
             if let Some(c) = &self.capture {
-                self.act(Do::Show(c.source.clone()))
+                self.act(Do::Show {
+                    source: c.source.clone(),
+                    possible: c.can_control(),
+                })
             }
         }
         match (&self.preview_texture, &self.capture) {
             (Some(tex), Some(_)) => {
                 show(ui, tex, place.shrink(16.));
                 if on {
-                    let stroke = Stroke::new(3., look().mint);
+                    let color = if controls { look().gold } else { look().mint };
+                    let stroke = Stroke::new(3., color);
                     let edge = place.shrink(2.);
                     ui.painter()
                         .rect_stroke(edge, 0., stroke, StrokeKind::Inside);
@@ -676,22 +784,73 @@ impl App {
         let ctx = self.waker.lock().unwrap().clone()?;
         Some(ctx.load_texture(name, img, TextureOptions::LINEAR))
     }
+    fn system_picker(&mut self, ui: &mut Ui, width: f32) {
+        ui.label(t("Nur ansehen"));
+
+        let b = btn(
+            icons::MONITOR_UP,
+            "Bildschirm oder Fenster auswählen",
+            Tone::Primary,
+        );
+        if ui.add(b.width(width)).clicked() {
+            self.look_at(Target {
+                kind: Kind::System,
+                id: 0,
+                title: String::new(),
+            })
+        }
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        {
+            ui.add_space(12.);
+            ui.label(t("Bildschirm mit Steuerungsoption"));
+            let label = if cfg!(target_os = "macos") {
+                "Hauptbildschirm"
+            } else {
+                "Bildschirm auswählen"
+            };
+            let b = btn(icons::MOUSE_POINTER_CLICK, label, Tone::Plain);
+            if ui.add(b.width(width)).clicked() {
+                #[cfg(target_os = "linux")]
+                self.look_at(Target {
+                    kind: Kind::Portal,
+                    id: 0,
+                    title: String::new(),
+                });
+                #[cfg(target_os = "macos")]
+                {
+                    let access = core_graphics::access::ScreenCaptureAccess;
+                    if access.preflight() || access.request() {
+                        self.look_at(Target {
+                            kind: Kind::Screen,
+                            id: core_graphics::display::CGDisplay::main().id.into(),
+                            title: String::new(),
+                        });
+                    } else {
+                        self.say(t("Bildschirmaufnahme erlauben").into());
+                    }
+                }
+            }
+            #[cfg(target_os = "macos")]
+            hint(ui, t("Hauptbildschirm · Bedienungshilfen erforderlich"));
+            #[cfg(target_os = "linux")]
+            hint(
+                ui,
+                t("Wayland · RemoteDesktop-Portal und PipeWire erforderlich"),
+            );
+        }
+    }
     fn choose(&mut self, ui: &mut Ui, place: Rect) {
         let width = (place.width() - 48.).min(560.);
         let area = Rect::from_center_size(place.center(), vec2(width, place.height() - 48.));
         ui.scope_builder(UiBuilder::new().max_rect(area), |ui| {
+            step(ui, 3);
             ui.label(title(t("Was möchtest du zeigen?"), 24.));
-            hint(ui, t("Du siehst zuerst selbst eine Vorschau. Dein Helfer kann nur zusehen, nichts bedienen."));
+            hint(ui, t("Du siehst zuerst selbst eine Vorschau. Dein Helfer kann danach nur zusehen. Steuern darf er erst, wenn du es extra erlaubst."));
             ui.add_space(10.);
             if capture::system_asks() {
-                let b = btn(icons::MONITOR_UP, "Bildschirm oder Fenster auswählen", Tone::Primary);
-                if ui.add(b.width(width)).clicked() {
-                    self.look_at(Target {
-                        kind: Kind::System,
-                        id: 0,
-                        title: String::new(),
-                    })
-                }
+                ScrollArea::vertical().max_height(ui.available_height()).show(ui,|ui|{
+                    self.system_picker(ui,ui.available_width());
+                });
                 return;
             }
             let kinds = [Kind::Screen, Kind::Window];
@@ -705,7 +864,7 @@ impl App {
                 self.targets = capture::list(self.kind);
             }
             let mut wanted = None;
-            ScrollArea::vertical().max_height(area.height() - 190.).show(ui, |ui| {
+            ScrollArea::vertical().max_height(area.height() - 235.).show(ui, |ui| {
                 for (i, target) in self.targets.iter().enumerate() {
                     let name = match target.title.trim() {
                             _ if target.kind == Kind::Screen => {
@@ -731,28 +890,60 @@ impl App {
     fn watching(&mut self, ui: &mut Ui, v: View) {
         if v.phase == Phase::Paused {
             self.film_texture = None;
+            self.film.lock().unwrap().take();
         } else {
             let img = self.film.lock().unwrap().take();
+            self.dashboard.tick(img.is_some());
             if let Some(img) = img {
                 self.film_texture = self.texture("film", img);
             }
         }
         let mut end = false;
-        let place = Self::bar(ui, |ui| {
-            end = ui.add(btn(icons::X, "Beenden", Tone::Off)).clicked();
-            let way = if v.relayed {
-                "Über den Server"
+        let area = self
+            .dashboard
+            .strip(ui, &v, true, self.film_texture.as_ref());
+        let compact = area.width() < 690.;
+        let place = Self::bar(ui, area, |ui| {
+            end = ui
+                .add(if compact {
+                    icon_btn(icons::X, "Beenden", Tone::Off)
+                } else {
+                    btn(icons::X, "Beenden", Tone::Off)
+                })
+                .clicked();
+            if v.phase == Phase::Viewing && !v.rights.any() && v.possible {
+                let label = if v.asked {
+                    "Angefragt"
+                } else {
+                    "Steuerung anfragen"
+                };
+                let b = if compact {
+                    icon_btn(icons::MOUSE_POINTER_CLICK, label, Tone::Plain)
+                } else {
+                    btn(icons::MOUSE_POINTER_CLICK, label, Tone::Plain)
+                };
+                if ui.add_enabled(!v.asked, b).clicked() {
+                    self.act(Do::Ask)
+                }
+            }
+            if v.phase == Phase::Paused {
+                Self::state(ui, icons::EYE_OFF, look().gold, t("Pause"));
+            } else if v.rights.any() {
+                let (icon, text) = control::words(v.rights, false);
+                Self::state(ui, icon, look().gold, t(text));
             } else {
-                "Direkt"
-            };
-            ui.label(RichText::new(t(way)).color(look().dim));
-            Self::state(ui, icons::EYE, look().mint, t("Du siehst nur zu"));
+                Self::state(ui, icons::EYE, look().mint, t("Du siehst nur zu"));
+            }
         });
         if end {
             return self.leave();
         }
         if let Some(tex) = &self.film_texture {
-            return show(ui, tex, place);
+            let place = show(ui, tex, place);
+            if v.phase == Phase::Viewing {
+                self.reach(ui, place, v.rights)
+            }
+            return;
         }
         let text = if v.phase == Phase::Paused {
             t("Die andere Person zeigt gerade nichts")
@@ -828,13 +1019,14 @@ impl App {
         }
     }
 }
-/// The whole picture, as large as it fits.
-fn show(ui: &Ui, tex: &TextureHandle, area: Rect) {
+/// The whole picture, as large as it fits. Returns where it is.
+fn show(ui: &Ui, tex: &TextureHandle, area: Rect) -> Rect {
     let size = tex.size_vec2();
     let k = (area.width() / size.x).min(area.height() / size.y);
     let place = Rect::from_center_size(area.center(), size * k);
     let whole = Rect::from_min_max(pos2(0., 0.), pos2(1., 1.));
     ui.painter().image(tex.id(), place, whole, Color32::WHITE);
+    place
 }
 type Tracks =
     tokio::sync::watch::Receiver<Option<wyrmveil_rtc::libwebrtc::video_track::RtcVideoTrack>>;
@@ -874,8 +1066,8 @@ async fn watch(mut tracks: Tracks, film: Arc<Mutex<Option<ColorImage>>>, waker: 
 fn servers_are_typed_in_many_ways() {
     let right = "wss://hilfe.example/v1/session";
     for s in ["hilfe.example", " https://hilfe.example/ ", right] {
-        assert_eq!(address(s), right);
+        assert_eq!(endpoint(s).as_deref(), Some(right));
     }
     // Never quietly without encryption.
-    assert_eq!(address("http://a"), "wss://http://a/v1/session");
+    assert!(endpoint("http://a").is_none());
 }

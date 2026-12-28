@@ -1,9 +1,11 @@
 //! Rules of a session, without network and without window.
 mod code;
 mod host;
+mod input;
 mod messages;
 pub use code::Code;
 pub use host::{Check, Host, Phase, Refused, check_text};
+pub use input::{Button, Input, Key, Mods, Rights, TEXT};
 pub use messages::{Candidate, Ice, Note, Role, Sight, ToBroker, ToClient};
 use std::time::Duration;
 

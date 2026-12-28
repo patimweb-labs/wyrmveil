@@ -166,7 +166,11 @@ async fn say(socket: &mut WebSocket, m: &ToClient) -> bool {
 async fn close(socket: &mut WebSocket, reason: &str) {
     let reason = reason.into();
     say(socket, &ToClient::Closed { reason }).await;
-    let _ = socket.send(Message::Close(None)).await;
+    let _ = timeout(Duration::from_secs(2), socket.send(Message::Close(None))).await;
+    // Windows throws the last message away if we hang up while something of the
+    // other side is still unread. So it hangs up first, but gets no long wait.
+    let read = async { while let Some(Ok(_)) = socket.recv().await {} };
+    let _ = timeout(Duration::from_secs(2), read).await;
 }
 /// None when the connection is gone or something else than our messages comes.
 async fn hear(socket: &mut WebSocket) -> Option<ToBroker> {

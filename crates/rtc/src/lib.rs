@@ -103,7 +103,7 @@ impl Peer {
             ..Default::default()
         };
         let channel = pc.create_data_channel("rechte", init)?;
-        let (put, messages) = mpsc::channel(64);
+        let (put, messages) = mpsc::channel(256);
         channel.on_message(Some(Box::new(move |m| {
             // A flood is dropped instead of filling the memory.
             if m.data.len() <= LARGEST_MESSAGE {

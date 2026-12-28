@@ -8,12 +8,13 @@ Fernhilfe mit Einmalcode. Wer Hilfe braucht, nennt einen Code, prüft die Gegens
 | --- | --- | --- | --- |
 | ![Start](docs/start.png) | ![Code](docs/code.png) | ![Prüftext](docs/pruefen.png) | ![Einstellungen](docs/designs.png) |
 
-> **In Arbeit.** Die App kann auf Linux einen Bildschirm zeigen, der Helfer sieht zu. Fernsteuerung, fertige Downloads und eine unabhängige Sicherheitsprüfung fehlen noch. Was geprüft ist, steht in [docs/STATUS.md](docs/STATUS.md).
+> **In Arbeit.** Bildschirmfreigabe und Fernsteuerung sind unter Linux auf X11 getestet, unter Wayland, Windows und macOS ist die Fernsteuerung noch experimentell. Fertige Downloads und eine unabhängige Sicherheitsprüfung stehen noch aus. Was geprüft ist, steht in [docs/STATUS.md](docs/STATUS.md).
 
 - **Einmalcode:** zwölf Ziffern, fünf Minuten gültig, nur einmal benutzbar. Wer rät, wird schnell gebremst.
 - **Geprüfte Gegenstelle:** Der Helfer schickt einen Prüftext über einen anderen Weg, zum Beispiel per Messenger. Passt er nicht zur Verbindung, endet die Sitzung sofort.
 - **Erst Vorschau, dann Freigabe:** Vorher geht kein einziges Bild hinaus. Pause und Ende wirken sofort.
-- **Nur ansehen:** Eingaben des Helfers haben keine Wirkung, auch nicht mit einer veränderten App.
+- **Zunächst nur ansehen.** Für einen ganzen Bildschirm lassen sich Maus und Tastatur auf unterstützten Systemen getrennt erlauben. Vor der Eingabe eines Passworts die Freigabe pausieren.
+- **Während der Sitzung** zeigt die obere Leiste den Verbindungsweg und die Dauer ab der ersten Freigabe. Der Helfer sieht bei ausreichend Platz auch Auflösung und angezeigte Bilder pro Sekunde. Über das Symbol rechts oben wechselt er ins Vollbild und zurück.
 - **Tray und Autostart:** Beim Schließen läuft die App im Tray weiter, eine laufende Freigabe pausiert dabei. Der Autostart ist anfangs aus.
 - **Sprachen:** Deutsch, Englisch, Französisch, Spanisch, Italienisch, Portugiesisch, Niederländisch, Polnisch, Tschechisch, Rumänisch, Schwedisch und Ukrainisch.
 - **Designs:** Wyrmchime, Königreich, Ödland und Blutpakt, dieselben wie in [Wyrmchime](https://github.com/patimweb-labs/wyrmchime).
@@ -22,9 +23,11 @@ Fernhilfe mit Einmalcode. Wer Hilfe braucht, nennt einen Code, prüft die Gegens
 
 1. Beide tragen denselben Server ein.
 2. Wer Hilfe braucht, wählt **Code erzeugen** und nennt den Code, zum Beispiel am Telefon.
-3. Der Helfer gibt ihn ein, wählt **Verbinden** und schickt den angezeigten Prüftext zurück.
+3. Der Helfer gibt ihn ein, wählt **Verbinden** und schickt den vollständigen Prüftext über einen anderen Weg zurück. **Kopieren** funktioniert auch bei eingeklappter Anzeige.
 4. Wer Hilfe braucht, fügt den Prüftext ein, wählt Bildschirm oder Fenster und sieht zuerst selbst die Vorschau.
 5. **Freigeben** zeigt das Bild, **Pause** und das rote Kreuz nehmen es wieder weg.
+
+[Plattformen, Systemrechte und offene Tests](docs/PLATTFORMEN.md)
 
 ## Ausprobieren
 

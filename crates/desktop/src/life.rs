@@ -83,7 +83,11 @@ pub fn open(in_tray: bool) -> anyhow::Result<()> {
 impl App {
     fn menu(&self) -> shell::Menu {
         let shown = self.shows();
-        let show = "Bildschirm wird gezeigt";
+        let show = if self.controlled().any() {
+            "Dein Helfer steuert mit"
+        } else {
+            "Bildschirm wird gezeigt"
+        };
         shell::Menu {
             show: t("Wyrmveil öffnen").into(),
             extra: shown.then(|| (t(show).into(), true)),

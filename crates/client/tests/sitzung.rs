@@ -1,17 +1,18 @@
 //! Whole sessions: broker, host and helper on this computer.
 use futures_util::{SinkExt, StreamExt};
 use std::net::SocketAddr;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::time::{sleep, timeout};
 use tokio_tungstenite::connect_async;
 use tokio_tungstenite::tungstenite::Message;
 use wyrmveil_broker::{Settings, router};
-use wyrmveil_client::{Do, Meeting, Session, View, helper, host};
+use wyrmveil_client::{Do, Hands, Meeting, Session, View, helper, host};
 use wyrmveil_rtc::libwebrtc::prelude::*;
 use wyrmveil_rtc::libwebrtc::video_source::native::NativeVideoSource;
 use wyrmveil_rtc::libwebrtc::video_stream::native::NativeVideoStream;
 use wyrmveil_rtc::{Peer, Role, Ways};
-use wyrmveil_session::{Code, Phase, ToClient, check_text};
+use wyrmveil_session::{Button, Code, Input, Mods, Note, Phase, Rights, ToClient, check_text};
 
 async fn broker(settings: Settings) -> Meeting {
     let door = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -56,6 +57,109 @@ fn source() -> NativeVideoSource {
     });
     source
 }
+fn show_it() -> Do {
+    Do::Show {
+        source: source(),
+        possible: true,
+    }
+}
+/// Writes down what would have been done.
+#[derive(Clone, Default)]
+struct Paper(Arc<Mutex<Vec<Input>>>, Duration);
+impl Hands for Paper {
+    fn act(&mut self, i: &Input) -> anyhow::Result<()> {
+        std::thread::sleep(self.1);
+        self.0.lock().unwrap().push(i.clone());
+        Ok(())
+    }
+}
+impl Paper {
+    fn all(&self) -> Vec<Input> {
+        self.0.lock().unwrap().clone()
+    }
+    async fn has(&self, n: usize) {
+        for _ in 0..100 {
+            if self.all().len() >= n {
+                return;
+            }
+            sleep(Duration::from_millis(30)).await;
+        }
+        panic!("nur {:?}", self.all());
+    }
+}
+const BOTH: Rights = Rights {
+    mouse: true,
+    keyboard: true,
+};
+fn click(down: bool) -> Input {
+    Input::Button {
+        x: 9,
+        y: 7,
+        button: Button::Left,
+        down,
+        mods: Mods::default(),
+    }
+}
+fn typed(s: &str) -> Input {
+    Input::Text { text: s.into() }
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn the_helper_controls_only_while_allowed() {
+    let m = broker(Settings::default()).await;
+    let (mut h, mut g, _) = pair(&m).await;
+    let check = g.view.borrow().check.clone();
+    h.act.send(Do::Check(check)).await.unwrap();
+    until(&mut h, |v| v.phase == Phase::Preview).await;
+    h.act.send(show_it()).await.unwrap();
+    until(&mut g, |v| v.phase == Phase::Viewing && v.possible).await;
+    // Asking alone changes nothing.
+    g.act.send(Do::Input(typed("zu früh"))).await.unwrap();
+    g.act.send(Do::Ask).await.unwrap();
+    until(&mut h, |v| v.asked).await;
+    assert!(!h.view.borrow().rights.any());
+    let paper = Paper::default();
+    let allow = Do::Allow(BOTH, Box::new(paper.clone()));
+    h.act.send(allow).await.unwrap();
+    let v = until(&mut g, |v| v.rights == BOTH).await;
+    assert!(!v.asked && !h.view.borrow().asked);
+    for i in [typed("Grüße"), click(true)] {
+        g.act.send(Do::Input(i)).await.unwrap()
+    }
+    paper.has(2).await;
+    // Taken back in the middle of a drag: the button is let go at once.
+    let at = Instant::now();
+    h.act.send(Do::Forbid).await.unwrap();
+    paper.has(3).await;
+    assert!(at.elapsed() < Duration::from_millis(250));
+    assert_eq!(paper.all(), [typed("Grüße"), click(true), click(false)]);
+    until(&mut g, |v| !v.rights.any()).await;
+    assert_eq!(g.view.borrow().phase, Phase::Viewing);
+    g.act.send(Do::Input(typed("zu spät"))).await.unwrap();
+    sleep(Duration::from_millis(1100)).await;
+    // Slow hands with a full queue stop as fast.
+    let slow = Paper(Default::default(), Duration::from_millis(40));
+    let allow = Do::Allow(BOTH, Box::new(slow.clone()));
+    h.act.send(allow).await.unwrap();
+    until(&mut g, |v| v.rights == BOTH).await;
+    for _ in 0..60 {
+        g.act.send(Do::Input(typed("x"))).await.unwrap()
+    }
+    slow.has(3).await;
+    h.act.send(Do::Pause).await.unwrap();
+    until(&mut h, |v| v.phase == Phase::Paused).await;
+    let paused = until(&mut g, |v| v.phase == Phase::Paused).await;
+    assert!(!paused.rights.any() && !paused.asked && !paused.possible);
+    assert!(g.track.borrow().is_none());
+    let n = slow.all().len();
+    sleep(Duration::from_millis(400)).await;
+    assert!(slow.all().len() <= n + 1, "{n} {}", slow.all().len());
+    assert_eq!(paper.all().len(), 3);
+    // Back after the pause, it is watching only.
+    sleep(Duration::from_millis(800)).await;
+    h.act.send(show_it()).await.unwrap();
+    let v = until(&mut g, |v| v.phase == Phase::Viewing && v.possible).await;
+    assert!(!v.rights.any());
+}
 #[tokio::test(flavor = "multi_thread")]
 async fn somebody_is_helped() {
     let m = broker(Settings::default()).await;
@@ -66,7 +170,7 @@ async fn somebody_is_helped() {
         "nur der Helfer kennt ihn hier"
     );
     // Neither too early nor with half of the text.
-    h.act.send(Do::Show(source())).await.unwrap();
+    h.act.send(show_it()).await.unwrap();
     h.act.send(Do::Check(check[..80].into())).await.unwrap();
     until(&mut h, |v| v.unreadable).await;
     assert_eq!(h.view.borrow().phase, Phase::Verifying);
@@ -74,7 +178,7 @@ async fn somebody_is_helped() {
     until(&mut h, |v| v.phase == Phase::Preview).await;
     sleep(Duration::from_millis(300)).await;
     assert!(g.track.borrow().is_none());
-    h.act.send(Do::Show(source())).await.unwrap();
+    h.act.send(show_it()).await.unwrap();
     until(&mut g, |v| v.phase == Phase::Viewing).await;
     let track = g.track.borrow().clone().unwrap();
     let mut frames = NativeVideoStream::new(track);
@@ -86,10 +190,10 @@ async fn somebody_is_helped() {
     h.act.send(Do::Pause).await.unwrap();
     until(&mut g, |v| v.phase == Phase::Paused).await;
     assert!(g.track.borrow().is_none());
-    g.act.send(Do::Show(source())).await.unwrap();
+    g.act.send(show_it()).await.unwrap();
     sleep(Duration::from_millis(300)).await;
     assert_eq!(h.view.borrow().phase, Phase::Paused);
-    h.act.send(Do::Show(source())).await.unwrap();
+    h.act.send(show_it()).await.unwrap();
     until(&mut g, |v| v.phase == Phase::Viewing).await;
     let at = Instant::now();
     h.act.send(Do::End).await.unwrap();
@@ -278,4 +382,32 @@ async fn input_has_no_effect() {
     until(&mut h, |v| v.ignored == 8).await;
     assert_eq!(h.view.borrow().phase, Phase::Preview);
     assert_eq!(peer.numbers().await.unwrap().frames, 0);
+    // Well formed input, but nobody has allowed it.
+    let say = |turn, input| serde_json::to_vec(&Note::Input { turn, input }).unwrap();
+    h.act.send(show_it()).await.unwrap();
+    until(&mut h, |v| v.phase == Phase::Viewing).await;
+    for turn in 0..5 {
+        peer.send(&say(turn, typed("rm"))).unwrap();
+    }
+    let more =
+        br#"{"type":"rights","rights":{"mouse":true,"keyboard":true},"turn":1,"possible":true}"#;
+    peer.send(more).unwrap();
+    until(&mut h, |v| v.ignored == 14).await;
+    assert!(!h.view.borrow().rights.any());
+    // Only the mouse is allowed. Every number is tried, the right one as well.
+    let paper = Paper::default();
+    let mouse = Rights {
+        mouse: true,
+        keyboard: false,
+    };
+    let allow = Do::Allow(mouse, Box::new(paper.clone()));
+    h.act.send(allow).await.unwrap();
+    until(&mut h, |v| v.rights == mouse).await;
+    for turn in 0..9 {
+        peer.send(&say(turn, typed("rm"))).unwrap();
+        peer.send(&say(turn, click(true))).unwrap();
+    }
+    until(&mut h, |v| v.ignored == 14 + 17).await;
+    paper.has(1).await;
+    assert_eq!(paper.all(), [click(true)]);
 }

@@ -1,5 +1,6 @@
 //! Runs one session: meets the other side through the broker, then talks to it
 //! directly. The window only shows the `View` and says what the person does.
+mod hands;
 use anyhow::{Context, Result, bail, ensure};
 use futures_util::{SinkExt, StreamExt};
 use std::time::{Duration, Instant};
@@ -13,9 +14,12 @@ use wyrmveil_rtc::libwebrtc::video_source::native::NativeVideoSource;
 use wyrmveil_rtc::libwebrtc::video_track::RtcVideoTrack;
 use wyrmveil_rtc::{Peer, Ways};
 use wyrmveil_session::{
-    Candidate, Check, Code, Host, LARGEST, Note, Phase, Role, SILENCE, Sight, ToBroker, ToClient,
-    check_text,
+    Candidate, Check, Code, Host, Input, LARGEST, Note, Phase, Rights, Role, SILENCE, Sight,
+    ToBroker, ToClient, check_text,
 };
+
+pub use hands::Hands;
+use hands::Worker;
 
 type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
@@ -23,9 +27,21 @@ type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 pub enum Do {
     /// The text the helper sent over another way.
     Check(String),
-    /// Releases this source, also after a pause.
-    Show(NativeVideoSource),
+    /// Releases this source for watching, also after a pause.
+    Show {
+        source: NativeVideoSource,
+        /// Could the helper control it, if the person allows that later?
+        possible: bool,
+    },
     Pause,
+    /// Lets the helper control, through these hands.
+    Allow(Rights, Box<dyn Hands>),
+    /// Back to watching.
+    Forbid,
+    /// The helper would like to control.
+    Ask,
+    /// The helper does something.
+    Input(Input),
     End,
 }
 #[derive(Clone)]
@@ -39,6 +55,11 @@ pub struct View {
     /// The pasted text was not complete.
     pub unreadable: bool,
     pub relayed: bool,
+    pub rights: Rights,
+    /// Only watching works with this source.
+    pub possible: bool,
+    /// The helper has asked for control and got no answer yet.
+    pub asked: bool,
     /// Why it ended, for people.
     pub end: String,
     /// Messages of the other side that had no meaning and no effect.
@@ -71,10 +92,13 @@ fn start(m: Meeting, code: Option<Code>) -> Session {
         check: String::new(),
         unreadable: false,
         relayed: false,
+        rights: Rights::default(),
+        possible: false,
+        asked: false,
         end: String::new(),
         ignored: 0,
     });
-    let (act, acts) = mpsc::channel(16);
+    let (act, acts) = mpsc::channel(256);
     let (put, track) = watch::channel(None);
     tokio::spawn(async move {
         let end = match run(m, code, &show, acts, put).await {
@@ -85,6 +109,8 @@ fn start(m: Meeting, code: Option<Code>) -> Session {
             v.phase = Phase::Ended;
             v.code = None;
             v.check.clear();
+            v.rights = Rights::default();
+            v.asked = false;
             v.end = end;
         });
     });
@@ -287,8 +313,8 @@ async fn meet(role: Role, peer: &mut Peer, socket: &mut Socket) -> Result<()> {
         }
     }
 }
-fn note(peer: &Peer, n: Note) {
-    if let Ok(m) = serde_json::to_vec(&n) {
+fn note(peer: &Peer, n: &Note) {
+    if let Ok(m) = serde_json::to_vec(n) {
         let _ = peer.send(&m);
     }
 }
@@ -299,6 +325,8 @@ async fn show_screen(
     mut acts: mpsc::Receiver<Do>,
 ) -> Result<&'static str> {
     let mut tick = tokio::time::interval(Duration::from_secs(1));
+    let mut worker: Option<Worker> = None;
+    let mut told = (host.sight(), host.rights(), host.possible());
     let end = loop {
         tokio::select! {
             // The person first, however much arrives from the other side.
@@ -312,26 +340,46 @@ async fn show_screen(
                     }
                     Err(_) => (),
                 },
-                Some(Do::Show(source)) => {
+                Some(Do::Show { source, possible }) => {
                     // Asked once more right before anything is shown.
                     let ids = peer.identities().await?;
-                    if host.release(&check_text(&ids.host, &ids.helper)).is_ok() {
+                    let text = check_text(&ids.host, &ids.helper);
+                    if host.release(&text, possible, Instant::now()).is_ok() {
                         peer.show(source)?
                     }
                 }
                 Some(Do::Pause) => if host.pause().is_ok() { peer.hide()? },
+                Some(Do::Allow(rights, hands)) => {
+                    if host.allow(rights, Instant::now()).is_ok() {
+                        worker = Some(Worker::start(hands))
+                    }
+                }
+                Some(Do::Forbid) => {
+                    host.forbid();
+                    show.send_modify(|v| v.asked = false)
+                }
+                Some(Do::Ask | Do::Input(_)) => (),
                 Some(Do::End) | None => break LEFT,
             },
             _ = tick.tick() => {
                 if host.silent(Instant::now()) {
                     break "Die Gegenstelle antwortet nicht mehr"
                 }
-                note(&peer, Note::Alive {});
+                note(&peer, &Note::Alive {});
             }
             m = peer.messages.recv() => match m.as_deref().map(serde_json::from_slice) {
                 Some(Ok(Note::Alive {})) => host.alive(Instant::now()),
                 Some(Ok(Note::End {})) => break "Der Helfer hat beendet",
-                // View only: whatever this was meant to be, it does nothing.
+                Some(Ok(Note::Ask {})) if host.possible() && !host.rights().any() => {
+                    show.send_if_modified(|v| !std::mem::replace(&mut v.asked, true));
+                }
+                Some(Ok(Note::Input { turn, input })) if host.takes(turn, &input, Instant::now()) => {
+                    // Hands that no longer work must not look as if they did.
+                    if !worker.as_ref().is_some_and(|w| w.give(input)) {
+                        host.forbid()
+                    }
+                }
+                // Whatever this was meant to be, it does nothing.
                 Some(_) => show.send_modify(|v| v.ignored = v.ignored.saturating_add(1)),
                 None => break "Die Verbindung ist abgebrochen",
             },
@@ -339,12 +387,32 @@ async fn show_screen(
         if host.phase() == Phase::Ended {
             break "Zur Sicherheit beendet";
         }
-        let sight = host.sight();
-        if show.borrow().phase != host.phase() {
-            show.send_modify(|v| v.phase = host.phase());
-            note(&peer, Note::Sight { sight });
+        if !host.rights().any() {
+            // Stops in the middle of the queue and lets go of everything.
+            worker = None
+        }
+        let now = (host.sight(), host.rights(), host.possible());
+        if show.borrow().phase != host.phase() || told != now {
+            show.send_modify(|v| {
+                v.phase = host.phase();
+                (v.rights, v.possible) = (now.1, now.2);
+                v.asked &= now.2 && !now.1.any();
+            });
+            if told.0 != now.0 {
+                note(&peer, &Note::Sight { sight: now.0 });
+            }
+            note(
+                &peer,
+                &Note::Rights {
+                    rights: now.1,
+                    turn: host.turn(),
+                    possible: now.2,
+                },
+            );
+            told = now;
         }
     };
+    drop(worker);
     host.end();
     let _ = peer.hide();
     leave(&peer).await;
@@ -352,7 +420,7 @@ async fn show_screen(
 }
 /// Gives the last message a moment, and not more.
 async fn leave(peer: &Peer) {
-    note(peer, Note::End {});
+    note(peer, &Note::End {});
     tokio::time::sleep(Duration::from_millis(100)).await;
 }
 async fn watch_screen(
@@ -363,15 +431,24 @@ async fn watch_screen(
 ) -> Result<&'static str> {
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut alive = Instant::now();
+    let (mut may, mut turn) = (Rights::default(), 0);
     let end = loop {
         tokio::select! {
             biased;
-            a = acts.recv() => if matches!(a, Some(Do::End) | None) { break LEFT },
+            a = acts.recv() => match a {
+                Some(Do::Ask) if show.borrow().possible && !may.any() => {
+                    note(&peer, &Note::Ask {});
+                    show.send_modify(|v| v.asked = true)
+                }
+                Some(Do::Input(input)) if may.any() => note(&peer, &Note::Input { turn, input }),
+                Some(Do::End) | None => break LEFT,
+                Some(_) => (),
+            },
             _ = tick.tick() => {
                 if alive.elapsed() >= SILENCE {
                     break "Die Gegenstelle antwortet nicht mehr"
                 }
-                note(&peer, Note::Alive {});
+                note(&peer, &Note::Alive {});
             }
             m = peer.messages.recv() => match m.as_deref().map(serde_json::from_slice) {
                 Some(Ok(Note::Alive {})) => alive = Instant::now(),
@@ -379,7 +456,17 @@ async fn watch_screen(
                     // Without a release there is not even a place for the picture.
                     let place = if sight == Sight::Picture { peer.track.borrow().clone() } else { None };
                     track.send_replace(place);
+                    // Sight and Rights arrive separately. Revoke locally before
+                    // publishing a pause, even if the rights message is delayed.
+                    if sight != Sight::Picture {
+                        may = Rights::default();
+                    }
                     show.send_modify(|v| {
+                        if sight != Sight::Picture {
+                            v.rights = Rights::default();
+                            v.possible = false;
+                            v.asked = false;
+                        }
                         v.phase = match sight {
                             Sight::Picture => Phase::Viewing,
                             Sight::Pause => Phase::Paused,
@@ -390,8 +477,16 @@ async fn watch_screen(
                         }
                     });
                 }
+                Some(Ok(Note::Rights { rights, turn: n, possible })) => {
+                    let possible = possible && show.borrow().phase == Phase::Viewing;
+                    let rights = if possible { rights } else { Rights::default() };
+                    (may, turn) = (rights, n);
+                    show.send_modify(|v| {
+                        (v.rights, v.possible, v.asked) = (rights, possible, false)
+                    });
+                }
                 Some(Ok(Note::End {})) => break "Der Gastgeber hat beendet",
-                Some(Err(_)) => (),
+                Some(_) => (),
                 None => break "Die Verbindung ist abgebrochen",
             },
         }

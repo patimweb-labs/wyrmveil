@@ -1,4 +1,4 @@
-use crate::Code;
+use crate::{Code, Input, Rights};
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -65,13 +65,28 @@ pub enum Sight {
     Picture,
     Pause,
 }
-/// Goes straight to the other side, encrypted. There is no message for input:
-/// whatever else arrives has no effect.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+/// Goes straight to the other side, encrypted. Whatever else arrives has no
+/// effect.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Note {
     Alive {},
-    Sight { sight: Sight },
+    Sight {
+        sight: Sight,
+    },
+    /// The helper would like to control.
+    Ask {},
+    /// From the host. `possible` is false where only watching works.
+    Rights {
+        rights: Rights,
+        turn: u32,
+        possible: bool,
+    },
+    /// Counts only with the number of the present permission.
+    Input {
+        turn: u32,
+        input: Input,
+    },
     End {},
 }
 #[cfg(test)]
@@ -85,6 +100,11 @@ mod tests {
             r#"{"type":"alive","key":"Enter"}"#,
             r#"{"type":"key","code":28}"#,
             r#"{"type":"sight","sight":"control"}"#,
+            r#"{"type":"input","turn":1,"input":{"do":"move","x":70000,"y":1}}"#,
+            r#"{"type":"input","turn":1,"input":{"do":"move","x":-1,"y":1}}"#,
+            r#"{"type":"input","turn":1,"input":{"do":"run","text":"ls"}}"#,
+            r#"{"type":"input","input":{"do":"move","x":1,"y":1}}"#,
+            r#"{"type":"rights","rights":{"mouse":true,"keyboard":true,"admin":true},"turn":1,"possible":true}"#,
             "[]",
             "",
         ] {

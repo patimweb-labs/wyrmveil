@@ -94,6 +94,11 @@ mod tests {
     use super::*;
     #[test]
     fn every_language_is_complete() {
+        assert_eq!(
+            table().len(),
+            include_str!("../assets/lang.tsv").lines().count(),
+            "duplicate translation key"
+        );
         for (key, row) in table() {
             assert_eq!(row.len(), ALL.len(), "{key}");
             for (i, v) in row.iter().enumerate() {
@@ -108,6 +113,12 @@ mod tests {
     fn no_text_is_forgotten() {
         let sources = [
             include_str!("main.rs"),
+            include_str!("session_ui.rs"),
+            include_str!("control.rs"),
+            include_str!("hands.rs"),
+            include_str!("mac_input.rs"),
+            include_str!("portal_input.rs"),
+            include_str!("portal_capture.rs"),
             include_str!("life.rs"),
             include_str!("capture.rs"),
             include_str!("widgets.rs"),

@@ -1,6 +1,6 @@
 # Stand
 
-Stand 28.12.2026, Version 0.1.0. Die App kann auf Linux (X11) einen Bildschirm zeigen. Kein Release, nicht unabhängig geprüft.
+Stand 28.12.2026, Version 0.1.0. Die Bildschirmübertragung wurde auf X11 und KDE Wayland getestet. Kein Release, nicht unabhängig geprüft.
 
 ## V0 · Machbarkeit: Kern auf Linux nachgewiesen
 
@@ -22,7 +22,7 @@ cargo test --workspace --locked
 tests/turn.sh        # braucht podman oder docker
 ```
 
-## V1 · Nur ansehen: Ablauf fertig, App fehlt
+## V1 · Nur ansehen
 
 Geprüft mit echtem Vermittler, Gastgeber und Helfer auf einem Linux-Rechner, Bildquelle ist ein Testbild (`crates/client/tests/sitzung.rs`).
 
@@ -48,8 +48,27 @@ Geprüft mit echtem Vermittler, Gastgeber und Helfer auf einem Linux-Rechner, Bi
 | Zwei Apps auf zwei virtuellen X11-Bildschirmen: Code, Prüftext, echte Aufnahme, Freigabe, Pause, Ende | bestanden |
 | Tray, Schließen, zweiter Start, Beenden unter KDE Wayland | bestanden |
 | 12 Sprachen vollständig, vier Designs | bestanden |
-| Bildschirmauswahl unter Wayland (Portal) | offen, braucht einen Menschen |
+| KDE Wayland · RemoteDesktop-Portal, PipeWire, zwei lokale Clients, Vorschau, Bildempfang, Mausbewegungen, Pause und Ende | bestanden, siehe [Plattformen](PLATTFORMEN.md) |
 | Windows und macOS | offen |
+
+## V2 · Fernsteuerung unter X11 nachgewiesen
+
+Zwei echte Apps auf getrennten virtuellen X11-Bildschirmen, ein Texteditor beim Gastgeber, eigener Vermittler.
+
+| Prüfung | Ergebnis |
+| --- | --- |
+| Klicken und Tippen ohne Erlaubnis | keine Wirkung |
+| Anfrage, Erlaubnis, Klick an die gewünschte Stelle | bestanden, höchstens 2 Pixel daneben |
+| `Hallo Welt, Zebra @ 50% {x}` und `äöüß€ÄÉ` tippen, mit Strg+S speichern | Datei stimmt Zeichen für Zeichen |
+| Stopp, während der Helfer mit gedrückter Taste zieht | Taste losgelassen, spätere Mausbewegungen und Tasten ohne Wirkung |
+
+Bei der Abnahme behoben:
+
+- **macOS.** Tastenkürzel fragten die Tastaturbelegung außerhalb des Hauptthreads ab, neuere Versionen beenden Programme dafür. Nur gegen das Mac-Ziel geprüft, nicht ausgeführt.
+- **Wayland, ruhiger Bildschirm.** Ohne Änderung kam kein Bild mehr. Mit einem PipeWire-Testknoten gemessen: vorher 3 Bilder, jetzt 11 in derselben Zeit.
+- **Wayland, Ende der Aufnahme.** Gehaltene Tasten werden losgelassen, bevor die Portalsitzung schließt. Nicht mit einem echten Portal getestet.
+- **Vermittler unter Windows.** Der Grund für das Ende konnte verloren gehen, weil der Vermittler zu früh auflegte.
+- **Hinweis am unteren Rand** wurde zu schmal umbrochen.
 
 Schließt der Gastgeber das Fenster, pausiert die Freigabe: Niemand soll gezeigt werden, ohne es zu sehen. Theme, Bedienelemente und Tray sind Kopien aus Wyrmchime, es gibt keine Abhängigkeit.
 
