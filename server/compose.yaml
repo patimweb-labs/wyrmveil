@@ -1,0 +1,44 @@
+# Vermittler und Weiterleiter für einen kleinen Server hinter einem Router.
+# Einstellungen stehen in .env (Vorlage: .env.example).
+x-sicher: &sicher
+  init: true
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 64
+  mem_limit: 256m
+  logging:
+    driver: json-file
+    options: {max-size: "5m", max-file: "3"}
+services:
+  broker:
+    <<: *sicher
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
+    image: wyrmveil-broker:local
+    container_name: wyrmveil
+    environment:
+      WYRMVEIL_PROXY: "1"
+      WYRMVEIL_TURN_URLS: "turn:${WYRMVEIL_TURN_NAME:?fehlt in .env}:${WYRMVEIL_TURN_PORT:?fehlt in .env}?transport=udp"
+      WYRMVEIL_TURN_GEHEIMNIS: "${WYRMVEIL_TURN_GEHEIMNIS:?fehlt in .env}"
+    ports:
+      # Nur für den Proxy davor, der HTTPS macht.
+      - "${WYRMVEIL_ADRESSE:?fehlt in .env}:8080/tcp"
+  turn:
+    <<: *sicher
+    image: docker.io/coturn/coturn@sha256:2c2a2854c5fc6151c0512a172664a2083b5e1365b32e07b99886d3340cbcd9d0
+    container_name: wyrmveil-turn
+    # Rechte des Programms selbst: Es startet sonst nicht.
+    cap_add: [NET_BIND_SERVICE]
+    environment:
+      TURN_SECRET: "${WYRMVEIL_TURN_GEHEIMNIS:?fehlt in .env}"
+      TURN_STAND: "${TURN_STAND:-}"
+    entrypoint: ["/bin/sh", "/etc/wyrm-turn.sh"]
+    volumes:
+      - ./turn.sh:/etc/wyrm-turn.sh:ro,Z
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    ports:
+      # Der einzige Port, der am Router offen sein muss.
+      - "${WYRMVEIL_TURN_PORT}:3478/udp"

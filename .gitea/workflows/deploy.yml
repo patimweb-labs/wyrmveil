@@ -1,0 +1,67 @@
+name: Deploy wyrmveil
+
+# Überträgt den Quelltext per SSH nach /opt/docker_files/wyrmveil_data, baut dort
+# das Abbild und startet es. Geheimnisse, schon auf Benutzerebene in Gitea
+# hinterlegt: SSH_HOST, SSH_USERNAME, SSH_PASSWORD
+#
+# Der Proxy davor macht HTTPS. Am Router ist nur ein UDP-Port offen.
+# Nur Änderungen am Server lösen aus: Ein Neustart beendet laufende Vermittlungen und weitergeleitete Bilder.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'crates/broker/**'
+      - 'crates/session/**'
+      - 'server/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.gitea/workflows/deploy.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-wyrmveil
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Auf den Homeserver
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Quelltext übertragen
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USERNAME }}
+          password: ${{ secrets.SSH_PASSWORD }}
+          source: crates,server,Cargo.toml,Cargo.lock
+          target: /opt/docker_files/wyrmveil_data/neu
+          rm: true
+      - name: Bauen und starten
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USERNAME }}
+          password: ${{ secrets.SSH_PASSWORD }}
+          command_timeout: 55m
+          script: |
+            set -eu
+            cd /opt/docker_files/wyrmveil_data
+            if [ ! -f .env ]; then
+              echo "Es fehlt .env, die Vorlage liegt in neu/."
+              exit 1
+            fi
+            # Damit ein geändertes Startskript den Weiterleiter neu startet.
+            export TURN_STAND="$(sha256sum neu/server/turn.sh | cut -c1-16)"
+            C="docker compose --project-name wyrmveil --env-file .env -f neu/server/compose.yaml"
+            # Erst bauen: schlägt es fehl, läuft der alte Server weiter.
+            $C build
+            # Wartet, bis der Server selbst sagt, dass er antwortet.
+            $C up -d --remove-orphans --wait --wait-timeout 90
+            sleep 5
+            $C ps --format '{{.Name}} {{.Status}}'
+            for c in $($C ps -q); do
+              test "$(docker inspect -f '{{.State.Running}} {{.RestartCount}}' "$c")" = "true 0"
+            done
