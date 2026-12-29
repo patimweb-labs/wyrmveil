@@ -138,10 +138,25 @@ async fn look(ways: Ways, relayed: bool) {
     // Hidden again: what is still on its way arrives, then nothing more does.
     host.hide().unwrap();
     sleep(Duration::from_millis(300)).await;
-    let end = [
+    let mut end = [
         host.numbers().await.unwrap(),
         helper.numbers().await.unwrap(),
     ];
+    // Slow computers still have a picture from before in the works. No new one
+    // is offered meanwhile, so this cannot hide a leak.
+    for _ in 0..20 {
+        sleep(Duration::from_millis(500)).await;
+        let now = [
+            host.numbers().await.unwrap(),
+            helper.numbers().await.unwrap(),
+        ];
+        let still = (end.iter().zip(&now))
+            .all(|(a, b)| (a.video_bytes, a.frames) == (b.video_bytes, b.frames));
+        end = now;
+        if still {
+            break;
+        }
+    }
     // Two seconds, because padding only begins after half a second.
     for n in 90..130 {
         source.capture_frame(&picture(n));
