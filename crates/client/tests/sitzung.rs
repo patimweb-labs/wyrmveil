@@ -117,8 +117,13 @@ async fn the_helper_controls_only_while_allowed() {
     g.act.send(Do::Ask).await.unwrap();
     until(&mut h, |v| v.asked).await;
     assert!(!h.view.borrow().rights.any());
+    h.act.send(Do::Forbid).await.unwrap();
+    let declined = until(&mut g, |v| !v.asked).await;
+    assert!(!declined.rights.any() && declined.phase == Phase::Viewing);
+    g.act.send(Do::Ask).await.unwrap();
+    until(&mut h, |v| v.asked).await;
     let paper = Paper::default();
-    let allow = Do::Allow(BOTH, Box::new(paper.clone()));
+    let allow = Do::Allow(BOTH, Box::new(paper.clone()), Duration::from_secs(600));
     h.act.send(allow).await.unwrap();
     let v = until(&mut g, |v| v.rights == BOTH).await;
     assert!(!v.asked && !h.view.borrow().asked);
@@ -138,7 +143,7 @@ async fn the_helper_controls_only_while_allowed() {
     sleep(Duration::from_millis(1100)).await;
     // Slow hands with a full queue stop as fast.
     let slow = Paper(Default::default(), Duration::from_millis(40));
-    let allow = Do::Allow(BOTH, Box::new(slow.clone()));
+    let allow = Do::Allow(BOTH, Box::new(slow.clone()), Duration::from_secs(600));
     h.act.send(allow).await.unwrap();
     until(&mut g, |v| v.rights == BOTH).await;
     for _ in 0..60 {
@@ -400,7 +405,7 @@ async fn input_has_no_effect() {
         mouse: true,
         keyboard: false,
     };
-    let allow = Do::Allow(mouse, Box::new(paper.clone()));
+    let allow = Do::Allow(mouse, Box::new(paper.clone()), Duration::from_secs(600));
     h.act.send(allow).await.unwrap();
     until(&mut h, |v| v.rights == mouse).await;
     for turn in 0..9 {
@@ -410,4 +415,35 @@ async fn input_has_no_effect() {
     until(&mut h, |v| v.ignored == 14 + 17).await;
     paper.has(1).await;
     assert_eq!(paper.all(), [click(true)]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn control_expires_mid_drag_without_stopping_video() {
+    let m = broker(Settings::default()).await;
+    let (mut h, mut g, _) = pair(&m).await;
+    let check = g.view.borrow().check.clone();
+    h.act.send(Do::Check(check)).await.unwrap();
+    until(&mut h, |v| v.phase == Phase::Preview).await;
+    h.act.send(show_it()).await.unwrap();
+    until(&mut g, |v| v.phase == Phase::Viewing && v.possible).await;
+    let paper = Paper::default();
+    h.act
+        .send(Do::Allow(
+            BOTH,
+            Box::new(paper.clone()),
+            Duration::from_secs(1),
+        ))
+        .await
+        .unwrap();
+    until(&mut g, |v| v.rights == BOTH).await;
+    let end = h.view.borrow().control_until.unwrap();
+    g.act.send(Do::Input(click(true))).await.unwrap();
+    paper.has(1).await;
+    until(&mut g, |v| !v.rights.any()).await;
+    assert!(Instant::now() >= end);
+    paper.has(2).await;
+    assert_eq!(paper.all(), [click(true), click(false)]);
+    assert!(h.view.borrow().control_until.is_none());
+    assert_eq!(g.view.borrow().phase, Phase::Viewing);
+    assert!(g.track.borrow().is_some());
 }

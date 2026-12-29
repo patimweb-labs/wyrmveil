@@ -35,7 +35,7 @@ pub enum Do {
     },
     Pause,
     /// Lets the helper control, through these hands.
-    Allow(Rights, Box<dyn Hands>),
+    Allow(Rights, Box<dyn Hands>, Duration),
     /// Back to watching.
     Forbid,
     /// The helper would like to control.
@@ -56,6 +56,8 @@ pub struct View {
     pub unreadable: bool,
     pub relayed: bool,
     pub rights: Rights,
+    /// Local deadline, independent of the window and of the remote peer.
+    pub control_until: Option<Instant>,
     /// Only watching works with this source.
     pub possible: bool,
     /// The helper has asked for control and got no answer yet.
@@ -93,6 +95,7 @@ fn start(m: Meeting, code: Option<Code>) -> Session {
         unreadable: false,
         relayed: false,
         rights: Rights::default(),
+        control_until: None,
         possible: false,
         asked: false,
         end: String::new(),
@@ -110,6 +113,7 @@ fn start(m: Meeting, code: Option<Code>) -> Session {
             v.code = None;
             v.check.clear();
             v.rights = Rights::default();
+            v.control_until = None;
             v.asked = false;
             v.end = end;
         });
@@ -326,11 +330,19 @@ async fn show_screen(
 ) -> Result<&'static str> {
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut worker: Option<Worker> = None;
+    let mut deadline: Option<Instant> = None;
     let mut told = (host.sight(), host.rights(), host.possible());
     let end = loop {
         tokio::select! {
-            // The person first, however much arrives from the other side.
+            // A busy input stream must never extend permission.
             biased;
+            _ = async {
+                if let Some(end) = deadline {
+                    tokio::time::sleep_until(end.into()).await;
+                } else {
+                    std::future::pending::<()>().await;
+                }
+            } => host.forbid(),
             a = acts.recv() => match a {
                 Some(Do::Check(text)) => match host.check(&text) {
                     Ok(Check::Same) => show.send_modify(|v| v.unreadable = false),
@@ -349,14 +361,25 @@ async fn show_screen(
                     }
                 }
                 Some(Do::Pause) => if host.pause().is_ok() { peer.hide()? },
-                Some(Do::Allow(rights, hands)) => {
-                    if host.allow(rights, Instant::now()).is_ok() {
-                        worker = Some(Worker::start(hands))
+                Some(Do::Allow(rights, hands, duration)) => {
+                    let now = Instant::now();
+                    if !duration.is_zero() && duration <= Duration::from_secs(1800)
+                        && host.allow(rights, now).is_ok() {
+                        let end = now + duration;
+                        deadline = Some(end);
+                        worker = Some(Worker::start(hands, end))
                     }
                 }
                 Some(Do::Forbid) => {
+                    let declining = show.borrow().asked && !host.rights().any();
                     host.forbid();
-                    show.send_modify(|v| v.asked = false)
+                    show.send_modify(|v| v.asked = false);
+                    if declining {
+                        // No rights changed, but the requester needs a reply.
+                        note(&peer, &Note::Rights {
+                            rights: host.rights(), turn: host.turn(), possible: host.possible(),
+                        });
+                    }
                 }
                 Some(Do::Ask | Do::Input(_)) => (),
                 Some(Do::End) | None => break LEFT,
@@ -389,6 +412,7 @@ async fn show_screen(
         }
         if !host.rights().any() {
             // Stops in the middle of the queue and lets go of everything.
+            deadline = None;
             worker = None
         }
         let now = (host.sight(), host.rights(), host.possible());
@@ -396,6 +420,7 @@ async fn show_screen(
             show.send_modify(|v| {
                 v.phase = host.phase();
                 (v.rights, v.possible) = (now.1, now.2);
+                v.control_until = deadline;
                 v.asked &= now.2 && !now.1.any();
             });
             if told.0 != now.0 {

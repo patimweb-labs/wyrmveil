@@ -121,6 +121,7 @@ mod tests {
             include_str!("portal_input.rs"),
             include_str!("portal_capture.rs"),
             include_str!("life.rs"),
+            include_str!("servers.rs"),
             include_str!("capture.rs"),
             include_str!("widgets.rs"),
             include_str!("theme.rs"),

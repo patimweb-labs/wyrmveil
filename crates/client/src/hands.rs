@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
+use std::time::Instant;
 use wyrmveil_session::{Button, Input, Mods};
 
 /// Moves the real mouse and presses the real keys. Called from one thread.
@@ -18,11 +19,11 @@ impl Drop for Worker {
     }
 }
 impl Worker {
-    pub fn start(hands: Box<dyn Hands>) -> Self {
+    pub fn start(hands: Box<dyn Hands>, end: Instant) -> Self {
         let (queue, rest) = sync_channel(256);
         let live = Arc::new(AtomicBool::new(true));
         let on = live.clone();
-        std::thread::spawn(move || work(hands, &rest, &on));
+        std::thread::spawn(move || work(hands, &rest, &on, end));
         Self { queue, live }
     }
     /// False if the hands do not work, or not fast enough.
@@ -30,12 +31,12 @@ impl Worker {
         self.queue.try_send(input).is_ok()
     }
 }
-fn work(mut hands: Box<dyn Hands>, rest: &Receiver<Input>, live: &AtomicBool) {
+fn work(mut hands: Box<dyn Hands>, rest: &Receiver<Input>, live: &AtomicBool, end: Instant) {
     // Held buttons and where the mouse was last.
     let (mut held, mut at): (Vec<Button>, _) = (vec![], (0, 0));
     let mut next = None;
     while let Some(i) = next.take().or_else(|| rest.recv().ok()) {
-        if !live.load(Ordering::SeqCst) {
+        if Instant::now() >= end || !live.load(Ordering::SeqCst) {
             break;
         }
         match &i {

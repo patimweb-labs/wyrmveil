@@ -142,6 +142,15 @@ impl App {
             ui.add_space(4.);
             switch(ui, &mut r.mouse, "Maus");
             switch(ui, &mut r.keyboard, "Tastatur");
+            ui.add_space(6.);
+            ui.label(t("Steuerung automatisch beenden"));
+            let labels = [2, 10, 30].map(|n| tf("{} Min.", &[&n.to_string()]));
+            ui.horizontal_wrapped(|ui| {
+                for (i, label) in labels.iter().enumerate() {
+                    ui.selectable_value(&mut self.duration_index, i, label);
+                }
+            });
+            hint(ui, "Danach bleibt nur das Bild sichtbar.");
             ui.add_space(4.);
             callout(
                 ui,
@@ -154,12 +163,19 @@ impl App {
             let b = btn(icons::CHECK, "Erlauben", Tone::Primary).width(width);
             go = ui.add_enabled(r.any(), b).clicked();
         });
+        if closed && !go && self.asked {
+            self.act(Do::Forbid);
+        }
         self.allow = (!closed && !go).then_some(r);
         let Some(c) = self.capture.as_ref().filter(|_| go) else {
             return;
         };
         match hands::Hands::new(c) {
-            Ok(h) => self.act(Do::Allow(r, Box::new(h))),
+            Ok(h) => self.act(Do::Allow(
+                r,
+                Box::new(h),
+                Duration::from_secs([120, 600, 1800][self.duration_index]),
+            )),
             Err(_) => self.say(t("Steuern geht auf diesem Rechner nicht").into()),
         }
     }
@@ -169,7 +185,8 @@ impl App {
         if !r.any() {
             return;
         }
-        let size = vec2(440., 58.);
+        let until = self.view().and_then(|(_, v)| v.control_until);
+        let size = vec2(480., 58.);
         let screen = ctx.input(|i| i.viewport().monitor_size);
         let x = screen.map_or(200., |s| (s.x - size.x) / 2.).max(0.);
         let b = ViewportBuilder::default()
@@ -194,6 +211,18 @@ impl App {
                 |ui| {
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         stop = ui.add(btn(icons::X, "Stopp", Tone::Off)).clicked();
+                        if let Some(end) = until {
+                            let s = end
+                                .saturating_duration_since(Instant::now())
+                                .as_millis()
+                                .div_ceil(1000) as u64;
+                            ui.label(
+                                RichText::new(session_ui::clock(s))
+                                    .monospace()
+                                    .color(look().gold),
+                            );
+                            ui.ctx().request_repaint_after(Duration::from_millis(500));
+                        }
                         let (icon, text) = words(r, true);
                         Self::state(ui, icon, look().gold, t(text));
                     })

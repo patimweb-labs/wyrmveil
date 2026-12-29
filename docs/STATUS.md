@@ -72,4 +72,10 @@ Bei der Abnahme behoben:
 
 Schließt der Gastgeber das Fenster, pausiert die Freigabe: Niemand soll gezeigt werden, ohne es zu sehen. Theme, Bedienelemente und Tray sind Kopien aus Wyrmchime, es gibt keine Abhängigkeit.
 
-**Es fehlen:** Compose mit coturn, Updates aus der App, Pakete, der Test zwischen zwei echten Geräten.
+## Zeitlich begrenzte Steuerung und Betrieb
+
+Die Freigabe endet auf dem freigebenden Gerät. Der Eingabearbeiter prüft die Frist auch bei wartenden Eingaben. Der Sitzungstest `control_expires_mid_drag_without_stopping_video` prüft das Loslassen der Maustaste während einer Ziehbewegung und das Weiterlaufen der Bildspur. Der reguläre Sitzungstest prüft zusätzlich die Ablehnung einer Anfrage und eine erneute Anfrage.
+
+Unter Linux bestanden der X11-Maustest auf Xvfb und `tests/turn.sh` mit separatem lokalem coturn. Bei diesem TURN-Test kamen 85 Bilder an, Median 20 ms, p95 21 ms. Der Vermittler wurde aus dem Dockerfile gebaut. Docker Compose mit Podman startete Broker und coturn gemeinsam mit lokalen Testports. Der Gesundheitscheck und die Kontrolle des TURN-Prozesses waren erfolgreich. Eine echte öffentliche TURN-Verbindung über diese Compose-Konfiguration steht noch aus.
+
+Die Paket-Workflows und der Updater sind vorhanden. Offen bleiben die Abnahme auf realen Geräten, die in [PLATTFORMEN.md](PLATTFORMEN.md) genannten Systemtests und die unabhängige Prüfung.

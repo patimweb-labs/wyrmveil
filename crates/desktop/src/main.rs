@@ -9,6 +9,7 @@ mod icons;
 #[allow(dead_code)]
 mod lang;
 mod life;
+mod servers;
 mod session_ui;
 mod shell;
 use session_ui::{card, endpoint, step, Dashboard};
@@ -57,6 +58,7 @@ pub fn profile_dir() -> std::path::PathBuf {
 #[serde(default)]
 struct Profile {
     server: String,
+    servers: Vec<servers::Saved>,
     theme: String,
     language: String,
     relay_only: bool,
@@ -71,6 +73,7 @@ impl Default for Profile {
     fn default() -> Self {
         Self {
             server: String::new(),
+            servers: Vec::new(),
             theme: String::new(),
             language: String::new(),
             relay_only: false,
@@ -89,13 +92,16 @@ impl Profile {
     }
     fn save(&self) {
         let dir = profile_dir();
-        let _ = std::fs::create_dir_all(&dir);
-        let tmp = dir.join(format!("settings.{}.tmp", std::process::id()));
-        if let Ok(data) = serde_json::to_vec_pretty(self) {
-            if std::fs::write(&tmp, data).is_ok() {
-                let _ = std::fs::rename(tmp, dir.join("settings.json"));
-            }
-        }
+        let _ = self.store(&dir);
+    }
+    fn store(&self, dir: &std::path::Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(dir)?;
+        let tmp = tempfile::NamedTempFile::new_in(dir)?;
+        serde_json::to_writer_pretty(tmp.as_file(), self)?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(dir.join("settings.json"))
+            .map_err(|e| e.error)?;
+        Ok(())
     }
 }
 fn notify(title: String, body: String) {
@@ -148,6 +154,7 @@ struct App {
     profile: Profile,
     dashboard: Dashboard,
     settings: bool,
+    book: servers::Book,
     note: Option<(String, Instant)>,
     news: update::News,
     runtime: tokio::runtime::Runtime,
@@ -163,6 +170,7 @@ struct App {
     preview_texture: Option<TextureHandle>,
     /// The question what the helper may do is open.
     allow: Option<Rights>,
+    duration_index: usize,
     asked: bool,
     far: control::Far,
 }
@@ -184,6 +192,7 @@ impl App {
             profile,
             dashboard: Dashboard::default(),
             settings: false,
+            book: Default::default(),
             note: None,
             news: update::News::new(),
             runtime: tokio::runtime::Runtime::new()?,
@@ -198,6 +207,7 @@ impl App {
             film_texture: None,
             preview_texture: None,
             allow: None,
+            duration_index: 1,
             asked: false,
             far: Default::default(),
         })
@@ -439,6 +449,16 @@ impl App {
         });
     }
     fn start(&mut self, ui: &mut Ui, width: f32) {
+        let tabs = ["Fernhilfe", "Meine Server"];
+        if let Some(tab) = segments(ui, &tabs, Some(usize::from(self.book.open))) {
+            self.book.open = tab == 1;
+        }
+        ui.add_space(12.);
+        if self.book.open {
+            self.server_book(ui, width);
+            self.settings_button(ui, width);
+            return;
+        }
         ui.label(title(t("Was möchtest du tun?"), 26.));
         ui.add_space(10.);
         ui.label(RichText::new(t("Server")).color(look().dim).size(13.));
@@ -506,6 +526,9 @@ impl App {
             return;
         }
         ui.add_space(8.);
+        self.settings_button(ui, width);
+    }
+    fn settings_button(&mut self, ui: &mut Ui, width: f32) {
         let more = btn(icons::SETTINGS_2, "Einstellungen", Tone::Ghost).width(width);
         if ui.add(more).clicked() {
             self.at_login = shell::login::on(life::PROGRAM);
@@ -702,10 +725,18 @@ impl App {
                     } else {
                         btn(icons::MOUSE_POINTER_CLICK, "Steuerung erlauben", tone)
                     };
+                    if v.asked
+                        && ui
+                            .add(icon_btn(icons::X, "Anfrage ablehnen", Tone::Off))
+                            .clicked()
+                    {
+                        self.act(Do::Forbid);
+                    }
                     if ui.add(b).clicked() {
+                        self.duration_index = 1;
                         self.allow = Some(Rights {
                             mouse: true,
-                            keyboard: true,
+                            keyboard: false,
                         })
                     }
                 }
@@ -980,6 +1011,8 @@ impl App {
                 .show(ui, |ui| {
                     let width = ui.available_width() - 10.;
                     ui.set_width(width);
+                    self.life_settings(ui);
+                    ui.add_space(10.);
                     ui.label(RichText::new(t("Design")).color(look().dim).size(13.));
                     Grid::new("themes").spacing(vec2(8., 8.)).show(ui, |ui| {
                         for (i, th) in theme::ALL.iter().enumerate() {
@@ -1010,7 +1043,7 @@ impl App {
                     switch(ui, &mut self.profile.relay_only, "Eigene Adresse verbergen");
                     hint(ui, t("Das Bild läuft dann immer über den Server."));
                     ui.add_space(4.);
-                    self.life_settings(ui);
+
                     ui.add_space(6.);
                     self.update_settings(ui);
                 });

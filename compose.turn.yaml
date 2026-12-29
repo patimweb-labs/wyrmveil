@@ -1,0 +1,28 @@
+services:
+  broker:
+    environment:
+      WYRMVEIL_TURN_URLS: "turn:${WYRMVEIL_TURN_IP:?Öffentliche IPv4 fehlt}:3478?transport=udp"
+      WYRMVEIL_TURN_GEHEIMNIS: "${WYRMVEIL_TURN_GEHEIMNIS:?TURN-Geheimnis fehlt}"
+  turn:
+    image: docker.io/coturn/coturn@sha256:2c2a2854c5fc6151c0512a172664a2083b5e1365b32e07b99886d3340cbcd9d0
+    restart: unless-stopped
+    environment:
+      TURN_IP: "${WYRMVEIL_TURN_IP:?Öffentliche IPv4 fehlt}"
+      TURN_SECRET: "${WYRMVEIL_TURN_GEHEIMNIS:?TURN-Geheimnis fehlt}"
+    entrypoint: ["/bin/sh", "/etc/wyrm-turn.sh"]
+    volumes:
+      - ./deploy/turn.sh:/etc/wyrm-turn.sh:ro,Z
+    ports:
+      - "3478:3478/udp"
+      - "49200-49231:49200-49231/udp"
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: [ALL]
+    # Required by the file capabilities of /usr/bin/turnserver.
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "3"}

@@ -31,6 +31,32 @@ Fernhilfe mit Einmalcode. Wer Hilfe braucht, nennt einen Code, prüft die Gegens
 
 Windows und macOS fragen beim ersten Mal nach, weil die Pakete dort nicht angemeldet sind. Die Prüfsummen stehen beim [Release](https://github.com/patimweb-labs/wyrmveil/releases/latest). Beide Seiten brauchen denselben [Vermittler](#vermittler).
 
+## Meine Server
+
+![SSH, SFTP und RDP in der lokalen Serverliste](docs/serverliste.png)
+
+Unter **Meine Server → Server hinzufügen** ein Protokoll wählen und dem Ziel einen Namen geben. Die Liste liegt im lokalen Profil. Bestehende Einträge bleiben RDP-Ziele. Wyrmveil speichert keine Kennwörter oder privaten Schlüssel. Anmeldung, Schlüsselprüfung und Datenübertragung übernimmt der jeweilige externe Client. Das Ziel muss über das vorhandene Netzwerk erreichbar sein. Der Wyrmveil-Vermittler ist an diesen Verbindungen nicht beteiligt.
+
+### SSH und Dateien
+
+Für **SSH/SFTP** zum Beispiel `mira@lab.example:2222`, `lab.example` oder `mira@[2001:db8::1]:2222` eintragen. Benutzername und Port sind optional. Ohne expliziten Port verwendet der Client seine Voreinstellung, normalerweise 22. **Terminal** öffnet SSH, **Dateien** öffnet denselben Server per SFTP. Für den Dateitransfer muss der Zielserver SFTP anbieten. Ein Windows-Server mit ausschließlich RDP benötigt dafür einen eigenen SFTP-Dienst.
+
+| System | Terminal | Dateien |
+| --- | --- | --- |
+| Linux | OpenSSH im verfügbaren Terminal, bevorzugt Konsole | Dolphin, Nautilus, Thunar, Nemo oder PCManFM-Qt mit SFTP-Unterstützung. Fehlt ein solcher Dateimanager, startet `sftp` im Terminal. |
+| Windows | OpenSSH-Client `ssh.exe` | WinSCP bei Installation unter „Programme“, sonst OpenSSH `sftp.exe` in einem Konsolenfenster |
+| macOS | Registrierte App für `ssh://` | Registrierte App für `sftp://` erforderlich |
+
+Im grafischen Dateimanager lassen sich Dateien zwischen lokalen Ordnern und Server kopieren. Im SFTP-Terminal lädt `put datei.txt` eine Datei hoch und `get datei.txt` lädt sie herunter. SSH-Aliase aus der eigenen Konfiguration werden nicht von jedem Dateimanager erkannt. Im Zweifel Hostnamen und Port angeben.
+
+### RDP und Zwischenablage
+
+Für **RDP** einen Hostnamen oder eine IP-Adresse eintragen, beispielsweise `win01.example:3390`. Ohne Port gilt 3389. **Verbinden** öffnet unter Linux den registrierten Handler für `rdp://` (etwa KRDC), unter Windows die Remotedesktopverbindung und unter macOS die für `.rdp` registrierte App.
+
+Unter Windows und macOS lässt sich **Zwischenablage teilen** pro Ziel aktivieren. Diese Option ist standardmäßig aus. Nur auf vertrauenswürdigen Rechnern aktivieren, da auch andere Inhalte der Zwischenablage sichtbar werden können. Beim Öffnen die Freigabe gegebenenfalls im RDP-Client bestätigen. Unter Linux verwaltet der RDP-Client diese Einstellung selbst. Ob sich neben Text auch Dateien kopieren lassen, hängt von Client und Serverrichtlinien ab. Wyrmveil fordert keine Freigabe lokaler Laufwerke an. [Microsoft beschreibt die möglichen Umleitungen beim Öffnen einer RDP-Datei.](https://learn.microsoft.com/windows-server/remote/remote-desktop-services/remotepc/understanding-security-warnings)
+
+Unter **Einstellungen → Dieses Gerät** lässt sich der lokale Start bei der Anmeldung aktivieren. Dabei wird auch das Weiterlaufen im Tray eingeschaltet. Das lässt sich separat abschalten. Der Autostart des Clients ist für die Anmeldung am Windows-Server optional.
+
 ## So läuft eine Sitzung
 
 1. Beide tragen denselben Server ein.
@@ -38,6 +64,8 @@ Windows und macOS fragen beim ersten Mal nach, weil die Pakete dort nicht angeme
 3. Der Helfer gibt ihn ein, wählt **Verbinden** und schickt den vollständigen Prüftext über einen anderen Weg zurück. **Kopieren** funktioniert auch bei eingeklappter Anzeige.
 4. Wer Hilfe braucht, fügt den Prüftext ein, wählt Bildschirm oder Fenster und sieht zuerst selbst die Vorschau.
 5. **Freigeben** zeigt das Bild, **Pause** und das rote Kreuz nehmen es wieder weg.
+
+**Steuerung freigeben.** Du kannst die Anfrage auch ablehnen. Für eine Freigabe wählst du Maus und Tastatur getrennt. Voreingestellt sind nur die Maus und zehn Minuten. Du kannst zwei, zehn oder dreißig Minuten wählen. Die eingeblendete Leiste zeigt die verbleibende Zeit. „Stopp“ entzieht die Steuerung sofort. Nach Ablauf läuft nur die Bildübertragung weiter. Für eine weitere Freigabe ist deine erneute Zustimmung nötig.
 
 [Plattformen, Systemrechte und offene Tests](docs/PLATTFORMEN.md)
 
@@ -54,6 +82,28 @@ WYRMVEIL_PROFILE=/tmp/helfer cargo run -p wyrmveil
 Als Server in beiden Apps `ws://127.0.0.1:8080/v1/session` eintragen. Unverschlüsselt geht nur zum eigenen Rechner, sonst reicht der Name des Servers, und die App verbindet sich mit `wss://`.
 
 ## Vermittler
+
+### Docker Compose
+
+Für einen lokalen Test im Projektordner `docker compose up -d --build` ausführen und in beiden Apps `ws://127.0.0.1:8097/v1/session` einstellen. Mit `curl -fsS http://127.0.0.1:8097/gesund` prüfst du, ob der Vermittler antwortet. Zum Stoppen dient `docker compose down`.
+
+Für den Internetbetrieb eine eigene `.env` nach [.env.example](.env.example) anlegen. Der Vermittler lauscht auf dem Host nur an der Loopback-Adresse. Einen HTTPS-Reverse-Proxy auf demselben Host für `/v1/session` einrichten, WebSocket-Upgrades erlauben und `X-Forwarded-For` mit der tatsächlichen Clientadresse setzen. Erst dann `WYRMVEIL_PROXY=1` verwenden. Die Apps verbinden sich über den öffentlichen Namen des Proxys.
+
+### Zu Hause hinter einem Router
+
+Im Ordner [server/](server/) liegt ein Aufbau mit Vermittler und TURN-Server, für den am Router nur ein UDP-Port offen sein muss. Er kommt auch mit wechselnder Internetadresse zurecht. `server/.env.example` nach `server/.env` kopieren, ausfüllen und im Ordner `server` `docker compose up -d --build` starten. Davor gehört ein Proxy mit HTTPS und WebSockets.
+
+### Optionaler TURN-Server
+
+Für eine direkte Verbindung genügt der Vermittler. Wenn die beteiligten Netze keine direkte Verbindung zulassen, kann ein TURN-Server das Bild weiterleiten. Für einen vorhandenen Server die URLs und das gemeinsame Geheimnis in der Basis-Konfiguration eintragen. Für den mitgelieferten coturn-Dienst unter Linux wie folgt vorgehen.
+
+1. `WYRMVEIL_TURN_IP` in der lokalen `.env` auf die öffentliche IPv4-Adresse setzen. Als `WYRMVEIL_TURN_GEHEIMNIS` die Ausgabe von `openssl rand -hex 32` eintragen. Die Datei nur für das eigene Konto lesbar machen.
+2. UDP 3478 und UDP 49200–49231 am Server zulassen. Hinter NAT diese Ports ohne Umnummerierung weiterleiten. Dieser Dienst unterstützt IPv4 und UDP. Bei gesperrtem UDP ist ein externer TURN-Dienst mit geeigneten Transporten nötig.
+3. Beide Dienste mit `docker compose -f compose.yaml -f compose.turn.yaml up -d --build` starten. Mit denselben beiden Dateien und `down` wieder entfernen.
+
+Für die Vermittlung erzeugt der Broker zeitlich begrenzte TURN-Zugangsdaten. Das gemeinsame Geheimnis gehört ausschließlich in die Serverkonfiguration.
+
+### Einstellungen
 
 Er bringt beide Seiten zusammen und sieht weder Bild noch Prüftext. Davor gehört ein Proxy mit HTTPS und eingeschalteten WebSockets.
 

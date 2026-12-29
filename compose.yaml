@@ -1,0 +1,20 @@
+services:
+  broker:
+    build: .
+    image: wyrmveil-broker:local
+    restart: unless-stopped
+    init: true
+    ports:
+      - "127.0.0.1:${WYRMVEIL_PORT:-8097}:8080/tcp"
+    environment:
+      WYRMVEIL_PROXY: "${WYRMVEIL_PROXY:-0}"
+      WYRMVEIL_TURN_URLS: "${WYRMVEIL_TURN_URLS:-}"
+      WYRMVEIL_TURN_GEHEIMNIS: "${WYRMVEIL_TURN_GEHEIMNIS:-}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options: {max-size: "5m", max-file: "3"}
