@@ -1,0 +1,26 @@
+# DEB und RPM. Aufruf aus dem Projektordner mit VERSION in der Umgebung.
+name: wyrmveil
+arch: amd64
+version: ${VERSION}
+maintainer: patimweb <noreply@github.com>
+vendor: patimweb
+description: Bildschirm zeigen und Hilfe bekommen
+homepage: https://github.com/patimweb-labs/wyrmveil
+license: GPL-3.0-only
+section: net
+contents:
+  - src: target/release/wyrmveil
+    dst: /usr/bin/wyrmveil
+    file_info: { mode: 0755 }
+  - src: packaging/wyrmveil.desktop
+    dst: /usr/share/applications/wyrmveil.desktop
+  - src: crates/desktop/assets/icon.png
+    dst: /usr/share/icons/hicolor/512x512/apps/wyrmveil.png
+  - src: LICENSE
+    dst: /usr/share/licenses/wyrmveil/LICENSE
+overrides:
+  deb:
+    depends: ["libc6 (>= 2.39)", libgcc-s1, "libglib2.0-0t64 | libglib2.0-0"]
+    recommends: [pkexec, xdg-utils]
+  rpm:
+    depends: ["glibc >= 2.39", libgcc, glib2]

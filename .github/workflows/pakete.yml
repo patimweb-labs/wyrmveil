@@ -62,18 +62,38 @@ jobs:
           lipo -archs target/release/wyrmveil | grep -x arm64
       - if: runner.os == 'Linux'
         run: |
-          d=Wyrmveil-Linux-x86_64
-          mkdir -p dist "$d"
-          cp target/release/wyrmveil crates/desktop/assets/icon.png packaging/wyrmveil.desktop LICENSE "$d/"
-          cp packaging/linux.sh "$d/einrichten.sh"
-          tar czf "dist/$d.tar.gz" "$d"
+          mkdir -p dist
+          export VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          for kind in deb rpm; do
+            docker run --rm -e VERSION -v "$PWD:/w" -w /w goreleaser/nfpm:v2.49.2 \
+              pkg -f packaging/nfpm.yaml -p $kind -t dist/Wyrmveil-Linux.$kind
+          done
+          # Installieren, starten, wieder entfernen.
+          bash packaging/probe.sh dist
       - if: runner.os == 'macOS'
         run: bash packaging/macos.sh ${{ matrix.name }}
       - if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          mkdir dist
-          Copy-Item target/release/wyrmveil.exe dist/Wyrmveil-Windows-x86_64.exe
+          mkdir dist/windows
+          Copy-Item target/release/wyrmveil.exe dist/windows/
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
+          iscc /Q "/DVersion=$version" packaging\setup.iss
+          if ($LASTEXITCODE) { throw 'Setup' }
+          Remove-Item -Recurse dist/windows
+          # Installieren, laufen lassen, drüberinstallieren wie ein Update, entfernen.
+          $setup = "$PWD\dist\Wyrmveil-Windows-Setup.exe"
+          $app = "$env:LOCALAPPDATA\Programs\Wyrmveil"
+          foreach ($i in 1, 2) {
+            $p = Start-Process $setup '/SILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru
+            if (-not $p.WaitForExit(120000)) { throw 'Setup hängt' }
+            if ($p.ExitCode) { throw "Setup endet mit $($p.ExitCode)" }
+            if (-not (Test-Path "$app\wyrmveil.exe")) { throw 'Programm fehlt' }
+          }
+          Get-Process wyrmveil -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
+          Start-Sleep 5
+          if (Test-Path "$app\wyrmveil.exe") { throw 'Programm noch da' }
       - uses: actions/upload-artifact@v4
         with:
           name: Wyrmveil-${{ matrix.name }}
@@ -90,13 +110,21 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+      - name: Updateliste signieren
+        env:
+          KEY: ${{ secrets.UPDATE_KEY }}
+        run: |
+          (umask 077; printf '%s\n' "$KEY" > "$RUNNER_TEMP/key.pem")
+          bash packaging/updateliste.sh "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/key.pem"
+          rm "$RUNNER_TEMP/key.pem"
       - run: |
           cd dist
-          sha256sum Wyrmveil-Windows-x86_64.exe Wyrmveil-macOS-Apple.zip Wyrmveil-macOS-Intel.zip Wyrmveil-Linux-x86_64.tar.gz > SHA256SUMS
+          sha256sum * > SHA256SUMS
           extra=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then extra+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" "${extra[@]}" * --verify-tag --generate-notes --title "Wyrmveil ${GITHUB_REF_NAME#v}"

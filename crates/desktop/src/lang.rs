@@ -113,6 +113,7 @@ mod tests {
     fn no_text_is_forgotten() {
         let sources = [
             include_str!("main.rs"),
+            include_str!("update.rs"),
             include_str!("session_ui.rs"),
             include_str!("control.rs"),
             include_str!("hands.rs"),

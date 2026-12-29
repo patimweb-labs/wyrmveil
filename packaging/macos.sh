@@ -18,4 +18,10 @@ version=${version%%-*}
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
 ditto -c -k --keepParent "$app" "dist/Wyrmveil-macOS-$1.zip"
-rm -r "$app"
+# Zum Installieren: ein Fenster mit der App und dem Ordner Programme.
+stage=target/dmg
+rm -rf "$stage"
+mkdir -p "$stage"
+mv "$app" "$stage/"
+ln -s /Applications "$stage/Applications"
+hdiutil create -quiet -volname "Wyrmveil" -srcfolder "$stage" -ov -format UDZO "dist/Wyrmveil-macOS-$1.dmg"

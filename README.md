@@ -19,15 +19,17 @@ Fernhilfe mit Einmalcode. Wer Hilfe braucht, nennt einen Code, prüft die Gegens
 - **Sprachen:** Deutsch, Englisch, Französisch, Spanisch, Italienisch, Portugiesisch, Niederländisch, Polnisch, Tschechisch, Rumänisch, Schwedisch und Ukrainisch.
 - **Designs:** Wyrmchime, Königreich, Ödland und Blutpakt, dieselben wie in [Wyrmchime](https://github.com/patimweb-labs/wyrmchime).
 
-## Herunterladen
+## Installieren
 
-| System | Datei | Starten |
+| System | Datei | So geht es |
 | --- | --- | --- |
-| Windows | [Wyrmveil-Windows-x86_64.exe](https://github.com/patimweb-labs/wyrmveil/releases/latest/download/Wyrmveil-Windows-x86_64.exe) | Datei starten. Beim ersten Mal „Weitere Informationen“ und „Trotzdem ausführen“ wählen |
-| macOS | [Apple-Chip](https://github.com/patimweb-labs/wyrmveil/releases/latest/download/Wyrmveil-macOS-Apple.zip) · [Intel](https://github.com/patimweb-labs/wyrmveil/releases/latest/download/Wyrmveil-macOS-Intel.zip) | Entpacken und in „Programme“ legen. Beim ersten Mal unter Systemeinstellungen → Datenschutz & Sicherheit erlauben |
-| Linux | [Wyrmveil-Linux-x86_64.tar.gz](https://github.com/patimweb-labs/wyrmveil/releases/latest/download/Wyrmveil-Linux-x86_64.tar.gz) | Entpacken und `./einrichten.sh` ausführen. Gebaut auf Ubuntu 24.04 |
+| Windows | [Setup](https://github.com/patimweb-labs/wyrmveil/releases/latest/download/Wyrmveil-Windows-Setup.exe) | Öffnen und installieren. Beim ersten Mal „Weitere Informationen“ und „Trotzdem ausführen“ wählen |
+| macOS | [Apple-Chip](https://github.com/patimweb-labs/wyrmveil/releases/latest/download/Wyrmveil-macOS-Apple.dmg) · [Intel](https://github.com/patimweb-labs/wyrmveil/releases/latest/download/Wyrmveil-macOS-Intel.dmg) | Öffnen und die App auf „Programme“ ziehen. Beim ersten Mal unter Systemeinstellungen → Datenschutz & Sicherheit erlauben |
+| Linux | [Ubuntu, Debian](https://github.com/patimweb-labs/wyrmveil/releases/latest/download/Wyrmveil-Linux.deb) · [Fedora](https://github.com/patimweb-labs/wyrmveil/releases/latest/download/Wyrmveil-Linux.rpm) | Doppelklicken und installieren. Ab Ubuntu 24.04 |
 
-Die Pakete sind noch nicht signiert, daher die Rückfragen. Die Prüfsummen stehen beim [Release](https://github.com/patimweb-labs/wyrmveil/releases/latest). Beide Seiten brauchen denselben [Vermittler](#vermittler).
+**Updates** meldet die App selbst. Ein Klick auf „Jetzt aktualisieren“ lädt die neue Version, prüft ihre Signatur und installiert sie.
+
+Windows und macOS fragen beim ersten Mal nach, weil die Pakete dort nicht angemeldet sind. Die Prüfsummen stehen beim [Release](https://github.com/patimweb-labs/wyrmveil/releases/latest). Beide Seiten brauchen denselben [Vermittler](#vermittler).
 
 ## So läuft eine Sitzung
 
@@ -39,7 +41,7 @@ Die Pakete sind noch nicht signiert, daher die Rückfragen. Die Prüfsummen steh
 
 [Plattformen, Systemrechte und offene Tests](docs/PLATTFORMEN.md)
 
-## Ausprobieren
+## Selbst bauen
 
 Rust 1.100 (wird über `rust-toolchain.toml` gewählt) und ein C++-Compiler. Unter Linux muss das Clang ab Version 21 sein, bei Bedarf über `CC` und `CXX` gewählt. Dazu die Entwicklungspakete von GLib, bei Debian und Ubuntu `libglib2.0-dev`.
 

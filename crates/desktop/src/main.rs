@@ -14,6 +14,7 @@ mod shell;
 use session_ui::{card, endpoint, step, Dashboard};
 #[allow(dead_code)]
 mod theme;
+mod update;
 #[allow(dead_code)]
 mod widgets;
 mod window;
@@ -63,6 +64,8 @@ struct Profile {
     tray: bool,
     /// It was said once where the app has gone.
     tray_known: bool,
+    /// Look for new versions.
+    updates: bool,
 }
 impl Default for Profile {
     fn default() -> Self {
@@ -73,6 +76,7 @@ impl Default for Profile {
             relay_only: false,
             tray: true,
             tray_known: false,
+            updates: true,
         }
     }
 }
@@ -145,6 +149,7 @@ struct App {
     dashboard: Dashboard,
     settings: bool,
     note: Option<(String, Instant)>,
+    news: update::News,
     runtime: tokio::runtime::Runtime,
     waker: Waker,
     session: Option<(Role, Session)>,
@@ -180,6 +185,7 @@ impl App {
             dashboard: Dashboard::default(),
             settings: false,
             note: None,
+            news: update::News::new(),
             runtime: tokio::runtime::Runtime::new()?,
             waker: Default::default(),
             session: None,
@@ -316,6 +322,7 @@ impl App {
         }
         self.control_dialog(ui.ctx());
         self.always_on_top(ui.ctx());
+        self.updates(ui.ctx());
         self.toast(ui);
         let ctx = ui.ctx().clone();
         self.pointers.apply(&ctx);
@@ -1005,10 +1012,7 @@ impl App {
                     ui.add_space(4.);
                     self.life_settings(ui);
                     ui.add_space(6.);
-                    hint(
-                        ui,
-                        &format!("Wyrmveil {} · GPL-3.0", env!("CARGO_PKG_VERSION")),
-                    );
+                    self.update_settings(ui);
                 });
         });
         if before != serde_json::to_string(&self.profile).unwrap_or_default() {
