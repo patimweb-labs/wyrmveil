@@ -50,6 +50,8 @@ jobs:
           echo "CXX=clang++-21" >> "$GITHUB_ENV"
       - run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
       - if: ${{ !matrix.target }}
+        # Nicht PowerShell: die macht nach einem gescheiterten Test weiter.
+        shell: bash
         run: |
           cargo test --workspace --locked
           cargo build --release --locked -p wyrmveil
