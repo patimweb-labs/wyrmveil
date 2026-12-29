@@ -71,6 +71,17 @@ pub enum Sight {
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Note {
     Alive {},
+    /// For the short number: first the helper fixes its part without showing
+    /// it, then the host says its own, then the helper opens it.
+    Commit {
+        hash: String,
+    },
+    Part {
+        random: String,
+    },
+    Open {
+        random: String,
+    },
     Sight {
         sight: Sight,
     },

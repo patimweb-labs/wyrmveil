@@ -600,7 +600,7 @@ impl App {
     fn compare(&mut self, ui: &mut Ui, v: View, width: f32) {
         ui.label(title(t("Ist das wirklich dein Helfer?"), 24.));
         ui.add_space(4.);
-        ui.label(t("Dein Helfer sieht jetzt einen Prüftext. Lass ihn dir auf einem anderen Weg schicken, zum Beispiel per Messenger, und füge ihn hier ein."));
+        ui.label(t("Dein Helfer sieht jetzt eine Nummer. Lass sie dir am Telefon vorlesen oder auf einem anderen Weg schicken, und gib sie hier ein."));
         ui.add_space(8.);
         let text = &mut self.check;
         let input = field(
@@ -608,7 +608,7 @@ impl App {
             "check",
             icons::SHIELD_CHECK,
             text,
-            "Prüftext einfügen",
+            "Nummer oder Prüftext",
             width,
             false,
         );
@@ -617,7 +617,7 @@ impl App {
                 ui,
                 icons::CIRCLE_ALERT,
                 look().red,
-                t("Der Prüftext ist unvollständig."),
+                t("Das ist unvollständig oder vertippt."),
             );
         }
         let go = btn(icons::CHECK, "Prüfen", Tone::Primary).width(width);
@@ -636,6 +636,35 @@ impl App {
     }
     /// The helper sends the text.
     fn tell(&mut self, ui: &mut Ui, v: View, width: f32) {
+        if !v.number.is_empty() {
+            ui.label(title(t("Nummer vorlesen"), 24.));
+            ui.add_space(4.);
+            ui.label(t("Lies diese Nummer der Person vor, der du hilfst, zum Beispiel am Telefon. Erst danach kann sie dir etwas zeigen."));
+            ui.add_space(10.);
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    RichText::new(&v.number)
+                        .monospace()
+                        .size(34.)
+                        .color(look().mint),
+                )
+            });
+            ui.add_space(10.);
+            if ui
+                .add(btn(icons::COPY, "Kopieren", Tone::Plain).width(width))
+                .clicked()
+            {
+                ui.ctx().copy_text(v.number);
+                self.say(t("Kopiert").into());
+            }
+            if ui
+                .add(btn(icons::X, "Beenden", Tone::Ghost).width(width))
+                .clicked()
+            {
+                self.leave()
+            }
+            return;
+        }
         ui.label(title(t("Prüftext schicken"), 24.));
         ui.add_space(4.);
         ui.label(t("Schick diesen Text auf einem anderen Weg an die Person, der du hilfst, zum Beispiel per Messenger. Erst danach kann sie dir etwas zeigen."));

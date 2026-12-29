@@ -16,8 +16,8 @@ jobs:
     if: github.server_url == 'https://github.com'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: taiki-e/install-action@v2
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2
         with:
           tool: cargo-audit
       - run: cargo audit
@@ -38,7 +38,7 @@ jobs:
           - { os: windows-2025, name: Windows }
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
@@ -94,7 +94,7 @@ jobs:
           Start-Process "$app\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES' -Wait
           Start-Sleep 5
           if (Test-Path "$app\wyrmveil.exe") { throw 'Programm noch da' }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Wyrmveil-${{ matrix.name }}
           path: dist/
@@ -106,12 +106,14 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: dist
           merge-multiple: true
@@ -121,10 +123,18 @@ jobs:
         run: |
           (umask 077; printf '%s\n' "$KEY" > "$RUNNER_TEMP/key.pem")
           bash packaging/updateliste.sh "${GITHUB_REF_NAME#v}" "$RUNNER_TEMP/key.pem"
+          # Dieselbe Unterschrift für alle Dateien, auch die zum Selbstladen.
+          (cd dist && sha256sum * > SHA256SUMS)
+          openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/key.pem" -in dist/SHA256SUMS | od -An -v -tx1 | tr -d ' \n' > dist/SHA256SUMS.sig
           rm "$RUNNER_TEMP/key.pem"
+          [ "$(wc -c < dist/SHA256SUMS.sig)" = 128 ]
+      # Wer will, prüft damit, dass GitHub die Pakete aus diesem Quelltext
+      # gebaut hat: gh attestation verify DATEI --repo patimweb-labs/…
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: dist/*
       - run: |
           cd dist
-          sha256sum * > SHA256SUMS
           extra=()
           if [[ "$GITHUB_REF_NAME" == *-* ]]; then extra+=(--prerelease); fi
           gh release create "$GITHUB_REF_NAME" "${extra[@]}" * --verify-tag --generate-notes --title "Wyrmveil ${GITHUB_REF_NAME#v}"

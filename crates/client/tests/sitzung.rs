@@ -37,7 +37,9 @@ async fn pair(m: &Meeting) -> (Session, Session, Code) {
     let c = code(&mut h).await;
     let mut g = helper(m.clone(), c.clone());
     until(&mut h, |v| v.phase == Phase::Verifying).await;
-    until(&mut g, |v| !v.check.is_empty()).await;
+    until(&mut g, |v| !v.check.is_empty() && !v.number.is_empty()).await;
+    // The host learns it right after the helper.
+    sleep(Duration::from_millis(100)).await;
     (h, g, c)
 }
 fn source() -> NativeVideoSource {
@@ -228,6 +230,27 @@ async fn a_text_from_another_connection_ends_it() {
     let v = until(&mut h, |v| v.phase == Phase::Ended).await;
     assert!(v.end.starts_with("Achtung"), "{}", v.end);
     until(&mut g, |v| v.phase == Phase::Ended).await;
+}
+#[tokio::test(flavor = "multi_thread")]
+async fn a_number_read_out_is_enough() {
+    let m = broker(Settings::default()).await;
+    let ((mut h, mut g, _), (mut x, other, _)) = tokio::join!(pair(&m), pair(&m));
+    let number = g.view.borrow().number.clone();
+    assert!(h.view.borrow().number.is_empty(), "nur beim Helfer");
+    // A slip is no alarm.
+    let last = number.chars().last().unwrap().to_digit(10).unwrap();
+    let slip = format!("{}{}", &number[..number.len() - 1], (last + 1) % 10);
+    h.act.send(Do::Check(slip)).await.unwrap();
+    until(&mut h, |v| v.unreadable).await;
+    h.act.send(Do::Check(number.clone())).await.unwrap();
+    until(&mut h, |v| v.phase == Phase::Preview).await;
+    h.act.send(show_it()).await.unwrap();
+    until(&mut g, |v| v.phase == Phase::Viewing && v.number.is_empty()).await;
+    // The number of another connection ends it.
+    assert_ne!(number, other.view.borrow().number);
+    x.act.send(Do::Check(number)).await.unwrap();
+    let v = until(&mut x, |v| v.phase == Phase::Ended).await;
+    assert!(v.end.starts_with("Achtung"), "{}", v.end);
 }
 #[tokio::test(flavor = "multi_thread")]
 async fn codes_are_single_and_short_lived() {

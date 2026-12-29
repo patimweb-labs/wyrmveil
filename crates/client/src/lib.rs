@@ -14,8 +14,8 @@ use wyrmveil_rtc::libwebrtc::video_source::native::NativeVideoSource;
 use wyrmveil_rtc::libwebrtc::video_track::RtcVideoTrack;
 use wyrmveil_rtc::{Peer, Ways};
 use wyrmveil_session::{
-    Candidate, Check, Code, Host, Input, LARGEST, Note, Phase, Rights, Role, SILENCE, Sight,
-    ToBroker, ToClient, check_text,
+    Candidate, Check, Code, Host, Input, LARGEST, Note, Number, Phase, Rights, Role, SILENCE,
+    Sight, ToBroker, ToClient, check_text, grouped,
 };
 
 pub use hands::Hands;
@@ -52,6 +52,8 @@ pub struct View {
     pub until: Option<Instant>,
     /// For the helper, to send to the host over another way.
     pub check: String,
+    /// The same in short, to read out. Empty if the host has an old version.
+    pub number: String,
     /// The pasted text was not complete.
     pub unreadable: bool,
     pub relayed: bool,
@@ -92,6 +94,7 @@ fn start(m: Meeting, code: Option<Code>) -> Session {
         code: None,
         until: None,
         check: String::new(),
+        number: String::new(),
         unreadable: false,
         relayed: false,
         rights: Rights::default(),
@@ -112,6 +115,7 @@ fn start(m: Meeting, code: Option<Code>) -> Session {
             v.phase = Phase::Ended;
             v.code = None;
             v.check.clear();
+            v.number.clear();
             v.rights = Rights::default();
             v.control_until = None;
             v.asked = false;
@@ -171,6 +175,8 @@ fn short(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).take(120).collect()
 }
 const LEFT: &str = "Beendet";
+const IN_BETWEEN: &str =
+    "Achtung: Die Verbindung führt nicht direkt zu deinem Helfer. Zur Sicherheit beendet.";
 type Track = watch::Sender<Option<RtcVideoTrack>>;
 async fn run(
     m: Meeting,
@@ -253,16 +259,19 @@ async fn run(
         v.phase = Phase::Verifying;
         v.relayed = relayed;
     });
+    let mut random = [0; 32];
+    getrandom::fill(&mut random).map_err(|e| anyhow::anyhow!("{e}"))?;
+    let number = Number::new(role, random, text.clone());
     match role {
         Role::Host => {
             host.connected(text, Instant::now())
                 .ok()
                 .context("Unerwarteter Zustand")?;
-            show_screen(host, peer, show, acts).await
+            show_screen(host, number, peer, show, acts).await
         }
         Role::Helper => {
             show.send_modify(|v| v.check = text);
-            watch_screen(peer, show, acts, track).await
+            watch_screen(number, peer, show, acts, track).await
         }
     }
 }
@@ -324,6 +333,7 @@ fn note(peer: &Peer, n: &Note) {
 }
 async fn show_screen(
     mut host: Host,
+    mut number: Number,
     mut peer: Peer,
     show: &watch::Sender<View>,
     mut acts: mpsc::Receiver<Do>,
@@ -348,7 +358,7 @@ async fn show_screen(
                     Ok(Check::Same) => show.send_modify(|v| v.unreadable = false),
                     Ok(Check::Unreadable) => show.send_modify(|v| v.unreadable = true),
                     Ok(Check::Different) => {
-                        break "Achtung: Die Verbindung führt nicht direkt zu deinem Helfer. Zur Sicherheit beendet."
+                        break IN_BETWEEN
                     }
                     Err(_) => (),
                 },
@@ -393,6 +403,14 @@ async fn show_screen(
             m = peer.messages.recv() => match m.as_deref().map(serde_json::from_slice) {
                 Some(Ok(Note::Alive {})) => host.alive(Instant::now()),
                 Some(Ok(Note::End {})) => break "Der Helfer hat beendet",
+                Some(Ok(Note::Commit { hash })) => if let Some(random) = number.fixed(&hash) {
+                    note(&peer, &Note::Part { random })
+                }
+                Some(Ok(Note::Open { random })) => match number.open(&random) {
+                    Ok(n) => host.numbered(n),
+                    Err(Check::Different) => break IN_BETWEEN,
+                    Err(_) => (),
+                },
                 Some(Ok(Note::Ask {})) if host.possible() && !host.rights().any() => {
                     show.send_if_modified(|v| !std::mem::replace(&mut v.asked, true));
                 }
@@ -449,6 +467,7 @@ async fn leave(peer: &Peer) {
     tokio::time::sleep(Duration::from_millis(100)).await;
 }
 async fn watch_screen(
+    mut number: Number,
     mut peer: Peer,
     show: &watch::Sender<View>,
     mut acts: mpsc::Receiver<Do>,
@@ -457,6 +476,8 @@ async fn watch_screen(
     let mut tick = tokio::time::interval(Duration::from_secs(1));
     let mut alive = Instant::now();
     let (mut may, mut turn) = (Rights::default(), 0);
+    let hash = number.commit();
+    note(&peer, &Note::Commit { hash });
     let end = loop {
         tokio::select! {
             biased;
@@ -498,7 +519,8 @@ async fn watch_screen(
                             Sight::Nothing => v.phase,
                         };
                         if sight != Sight::Nothing {
-                            v.check.clear()
+                            v.check.clear();
+                            v.number.clear()
                         }
                     });
                 }
@@ -511,6 +533,10 @@ async fn watch_screen(
                     });
                 }
                 Some(Ok(Note::End {})) => break "Der Gastgeber hat beendet",
+                Some(Ok(Note::Part { random })) => if let Some((random, n)) = number.part(&random) {
+                    note(&peer, &Note::Open { random });
+                    show.send_modify(|v| if !v.check.is_empty() { v.number = grouped(&n) })
+                }
                 Some(_) => (),
                 None => break "Die Verbindung ist abgebrochen",
             },

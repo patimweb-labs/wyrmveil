@@ -1,6 +1,14 @@
 # Stand
 
-Stand 29.12.2026, Version 0.2.0. Die Bildschirmübertragung wurde auf X11 und KDE Wayland getestet. Das erste Release dient dem Ausprobieren, nicht unabhängig geprüft.
+Stand 29.12.2026, Version 0.3.0. Die Bildschirmübertragung wurde auf X11 und KDE Wayland getestet. Das erste Release dient dem Ausprobieren, nicht unabhängig geprüft.
+
+## Sicherheit in 0.3.0
+
+- **Kurze Nummer statt langem Text.** Beide Seiten steuern 32 zufällige Bytes bei. Der Helfer legt seinen Teil zuerst mit einem HMAC fest, dann nennt der Gastgeber seinen, dann öffnet der Helfer. Die Nummer entsteht aus beiden Teilen und beiden Fingerprints. Wer dazwischen sitzt, hat genau einen Versuch unter 100 Millionen. Die neunte Ziffer erkennt Tippfehler. Code: `crates/session/src/number.rs`.
+- Eine falsche Nummer, ein nachträglich geänderter Teil oder andere Fingerprints beenden die Sitzung mit Warnung. Hat eine Seite noch 0.2.0, bleibt es beim Prüftext.
+- **Releases:** signierte Prüfsummen, Herkunftsnachweis von GitHub, alle fremden Aktionen auf einen festen Commit gesetzt.
+- Geprüft auf Linux mit `cargo test --workspace --locked`. `a_picture_only_after_release` misst Bilder in Echtzeit und scheiterte einmal, als vier Testläufe gleichzeitig liefen; allein bestand er dreimal hintereinander.
+- **Offen:** Das Verfahren folgt einem bekannten Muster, ist hier aber weder unabhängig geprüft noch formal bewiesen. Die Videoverbindung (DTLS-SRTP von WebRTC) hat keinen Schutz gegen das spätere Entschlüsseln aufgezeichneter Sitzungen mit einem Quantencomputer.
 
 ## V0 · Machbarkeit: Kern auf Linux nachgewiesen
 
@@ -37,7 +45,7 @@ Geprüft mit echtem Vermittler, Gastgeber und Helfer auf einem Linux-Rechner, Bi
 | Helfer gibt sich beim Vermittler als Gastgeber aus | beide Verbindungen enden |
 | Raten von Codes | nach 5 Fehlversuchen je Quelle und Minute gebremst, dazu eine gemeinsame Grenze |
 
-**Entscheidungen.** Der Helfer schickt den vollständigen Prüftext über einen anderen Weg, etwa einen Messenger, der Gastgeber fügt ihn ein. Zum Vorlesen ist er zu lang; eine kurze Variante braucht erst ein geprüftes SAS-Verfahren. TLS übernimmt der Proxy vor dem Vermittler, `WYRMVEIL_PROXY=1` wertet dann die Adresse aus `X-Forwarded-For` aus.
+**Entscheidungen.** Der Helfer liest eine kurze Nummer vor (seit 0.3.0, siehe oben), der vollständige Prüftext bleibt für ältere Versionen. TLS übernimmt der Proxy vor dem Vermittler, `WYRMVEIL_PROXY=1` wertet dann die Adresse aus `X-Forwarded-For` aus.
 
 ## App
 

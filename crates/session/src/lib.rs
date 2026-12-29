@@ -3,10 +3,12 @@ mod code;
 mod host;
 mod input;
 mod messages;
+mod number;
 pub use code::Code;
 pub use host::{Check, Host, Phase, Refused, check_text};
 pub use input::{Button, Input, Key, Mods, Rights, TEXT};
 pub use messages::{Candidate, Ice, Note, Role, Sight, ToBroker, ToClient};
+pub use number::{Number, grouped};
 use std::time::Duration;
 
 /// How long a code can be used.

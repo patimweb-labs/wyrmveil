@@ -11,7 +11,7 @@ Fernhilfe mit Einmalcode. Wer Hilfe braucht, nennt einen Code, prüft die Gegens
 > **Frühe Version zum Ausprobieren.** Bildschirmfreigabe und Fernsteuerung sind unter Linux auf X11 getestet, unter Wayland, Windows und macOS ist die Fernsteuerung noch experimentell. Eine unabhängige Sicherheitsprüfung steht noch aus. Was geprüft ist, steht in [docs/STATUS.md](docs/STATUS.md).
 
 - **Einmalcode:** zwölf Ziffern, fünf Minuten gültig, nur einmal benutzbar. Wer rät, wird schnell gebremst.
-- **Geprüfte Gegenstelle:** Der Helfer schickt einen Prüftext über einen anderen Weg, zum Beispiel per Messenger. Passt er nicht zur Verbindung, endet die Sitzung sofort.
+- **Geprüfte Gegenstelle:** Der Helfer liest dir eine neunstellige Nummer vor, zum Beispiel am Telefon. Passt sie nicht zur Verbindung, sitzt jemand dazwischen, und die Sitzung endet sofort. Der lange Prüftext geht weiterhin, etwa mit älteren Versionen.
 - **Erst Vorschau, dann Freigabe:** Vorher geht kein einziges Bild hinaus. Pause und Ende wirken sofort.
 - **Zunächst nur ansehen.** Für einen ganzen Bildschirm lassen sich Maus und Tastatur auf unterstützten Systemen getrennt erlauben. Vor der Eingabe eines Passworts die Freigabe pausieren.
 - **Während der Sitzung** zeigt die obere Leiste den Verbindungsweg und die Dauer ab der ersten Freigabe. Der Helfer sieht bei ausreichend Platz auch Auflösung und angezeigte Bilder pro Sekunde. Über das Symbol rechts oben wechselt er ins Vollbild und zurück.
@@ -30,6 +30,14 @@ Fernhilfe mit Einmalcode. Wer Hilfe braucht, nennt einen Code, prüft die Gegens
 **Updates** meldet die App selbst. Ein Klick auf „Jetzt aktualisieren“ lädt die neue Version, prüft ihre Signatur und installiert sie.
 
 Windows und macOS fragen beim ersten Mal nach, weil die Pakete dort nicht angemeldet sind. Die Prüfsummen stehen beim [Release](https://github.com/patimweb-labs/wyrmveil/releases/latest). Beide Seiten brauchen denselben [Vermittler](#vermittler).
+
+**Echtheit prüfen.** Jedes Release ab dieser Version hat signierte Prüfsummen und einen Herkunftsnachweis. Er zeigt, dass GitHub die Datei aus dem öffentlichen Quelltext gebaut hat:
+
+```bash
+gh attestation verify Wyrmveil-Linux.deb --repo patimweb-labs/wyrmveil
+```
+
+`SHA256SUMS.sig` ist die Ed25519-Unterschrift unter `SHA256SUMS`, unser öffentlicher Schlüssel ist `c960c796721cbffc320eec58e713305858ad7fc2b3c7a3ee1fbe5afcc4440386`.
 
 ## Meine Server
 
@@ -61,8 +69,8 @@ Unter **Einstellungen → Dieses Gerät** lässt sich der lokale Start bei der A
 
 1. Beide tragen denselben Server ein.
 2. Wer Hilfe braucht, wählt **Code erzeugen** und nennt den Code, zum Beispiel am Telefon.
-3. Der Helfer gibt ihn ein, wählt **Verbinden** und schickt den vollständigen Prüftext über einen anderen Weg zurück. **Kopieren** funktioniert auch bei eingeklappter Anzeige.
-4. Wer Hilfe braucht, fügt den Prüftext ein, wählt Bildschirm oder Fenster und sieht zuerst selbst die Vorschau.
+3. Der Helfer gibt ihn ein, wählt **Verbinden** und liest die angezeigte Nummer vor oder schickt sie über einen anderen Weg.
+4. Wer Hilfe braucht, gibt die Nummer ein, wählt Bildschirm oder Fenster und sieht zuerst selbst die Vorschau.
 5. **Freigeben** zeigt das Bild, **Pause** und das rote Kreuz nehmen es wieder weg.
 
 **Steuerung freigeben.** Du kannst die Anfrage auch ablehnen. Für eine Freigabe wählst du Maus und Tastatur getrennt. Voreingestellt sind nur die Maus und zehn Minuten. Du kannst zwei, zehn oder dreißig Minuten wählen. Die eingeblendete Leiste zeigt die verbleibende Zeit. „Stopp“ entzieht die Steuerung sofort. Nach Ablauf läuft nur die Bildübertragung weiter. Für eine weitere Freigabe ist deine erneute Zustimmung nötig.
@@ -105,7 +113,7 @@ Für die Vermittlung erzeugt der Broker zeitlich begrenzte TURN-Zugangsdaten. Da
 
 ### Einstellungen
 
-Er bringt beide Seiten zusammen und sieht weder Bild noch Prüftext. Davor gehört ein Proxy mit HTTPS und eingeschalteten WebSockets.
+Er bringt beide Seiten zusammen und sieht weder Bild noch Prüfnummer. Davor gehört ein Proxy mit HTTPS und eingeschalteten WebSockets.
 
 | Variable | Wirkung |
 | --- | --- |

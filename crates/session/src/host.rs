@@ -35,6 +35,8 @@ pub fn check_text(host: &str, helper: &str) -> String {
 pub struct Host {
     phase: Phase,
     expected: String,
+    /// The short number, once both sides have made it.
+    number: Option<String>,
     alive: Option<Instant>,
     /// Does this source allow more than watching?
     possible: bool,
@@ -56,6 +58,7 @@ impl Default for Host {
         Self {
             phase: Phase::Idle,
             expected: String::new(),
+            number: None,
             alive: None,
             possible: false,
             rights: Rights::default(),
@@ -96,9 +99,20 @@ impl Host {
         self.alive = Some(now);
         Ok(())
     }
+    /// Only while nothing has been compared yet, and once.
+    pub fn numbered(&mut self, number: String) {
+        if self.phase == Phase::Verifying && self.number.is_none() {
+            self.number = Some(number)
+        }
+    }
+    /// Takes the short number or the whole text.
     pub fn check(&mut self, pasted: &str) -> Result<Check, Refused> {
         if self.phase != Phase::Verifying {
             return Err(Refused);
+        }
+        if let (Some(typed), Some(number)) = (crate::number::typed(pasted), &self.number) {
+            let same = typed.as_bytes().ct_eq(number.as_bytes());
+            return Ok(self.compared(bool::from(same)));
         }
         let text: String = pasted
             .chars()
@@ -113,13 +127,16 @@ impl Host {
         if !whole {
             return Ok(Check::Unreadable);
         }
-        if bool::from(text.as_bytes().ct_eq(self.expected.as_bytes())) {
-            self.phase = Phase::Preview;
-            Ok(Check::Same)
-        } else {
-            self.phase = Phase::Ended;
-            Ok(Check::Different)
-        }
+        let same = text.as_bytes().ct_eq(self.expected.as_bytes());
+        Ok(self.compared(bool::from(same)))
+    }
+    fn compared(&mut self, same: bool) -> Check {
+        let (phase, check) = match same {
+            true => (Phase::Preview, Check::Same),
+            false => (Phase::Ended, Check::Different),
+        };
+        self.phase = phase;
+        check
     }
     /// Shows the chosen source, for watching only. The connection must still be
     /// the checked one.
@@ -264,6 +281,28 @@ mod tests {
         h.check(&good).unwrap();
         assert_eq!(h.release(&bad, true, t), Err(Refused));
         assert_eq!(h.phase(), Phase::Ended);
+    }
+    #[test]
+    fn a_short_number_is_enough_and_a_wrong_one_ends_it() {
+        let t = Instant::now();
+        let (right, wrong) = ("123456782", "876543216");
+        let mut h = verifying(t);
+        // Not known yet, so it says nothing.
+        assert_eq!(h.check(right), Ok(Check::Unreadable));
+        h.numbered(right.into());
+        h.numbered(wrong.into());
+        assert_eq!(h.check("123456783"), Ok(Check::Unreadable), "vertippt");
+        assert_eq!(h.check(" 123 456-782\n"), Ok(Check::Same));
+        assert_eq!(h.phase(), Phase::Preview);
+        let mut h = verifying(t);
+        h.numbered(right.into());
+        assert_eq!(h.check(wrong), Ok(Check::Different));
+        assert_eq!(h.phase(), Phase::Ended);
+        assert_eq!(h.check(right), Err(Refused));
+        // The whole text still works.
+        let mut h = verifying(t);
+        h.numbered(right.into());
+        assert_eq!(h.check(&texts().0), Ok(Check::Same));
     }
     #[test]
     fn silence_ends_it() {
