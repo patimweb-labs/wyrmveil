@@ -5246,7 +5246,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "wyrmveil"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -5285,7 +5285,7 @@ dependencies = [
 
 [[package]]
 name = "wyrmveil-broker"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -5300,7 +5300,7 @@ dependencies = [
 
 [[package]]
 name = "wyrmveil-client"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -5316,7 +5316,7 @@ dependencies = [
 
 [[package]]
 name = "wyrmveil-rtc"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "futures-util",
@@ -5326,7 +5326,7 @@ dependencies = [
 
 [[package]]
 name = "wyrmveil-session"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "hex",
  "hmac",

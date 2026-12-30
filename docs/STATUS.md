@@ -1,6 +1,11 @@
 # Stand
 
-Stand 29.12.2026, Version 0.3.0. Die Bildschirmübertragung wurde auf X11 und KDE Wayland getestet. Das erste Release dient dem Ausprobieren, nicht unabhängig geprüft.
+Stand 30.12.2026, Version 0.3.1. Die Bildschirmübertragung wurde auf X11 und KDE Wayland getestet. Das erste Release dient dem Ausprobieren, nicht unabhängig geprüft.
+
+## 0.3.1
+
+- Schließt die Schwachstelle RUSTSEC-2026-0740 in der Bibliothek zbus (Linux). Das Protokoll ist wie in 0.3.0.
+- **Verbindungsaufbau blieb selten hängen:** Der Helfer schickte seine erste Nachricht, bevor der Nachrichtenkanal offen war. Sie ging verloren, und die Prüfnummer erschien nie. Jetzt gilt die Verbindung erst mit offenem Kanal als fertig. Alle Sitzungstests achtfach gleichzeitig unter Last: vorher 5 von 113 Läufen gescheitert, danach 0 von 288.
 
 ## Sicherheit in 0.3.0
 

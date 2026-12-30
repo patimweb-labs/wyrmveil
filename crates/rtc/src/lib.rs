@@ -161,7 +161,7 @@ impl Peer {
         let c = IceCandidate::parse(&c.mid, c.line, &c.text)?;
         Ok(self.pc.add_ice_candidate(c).await?)
     }
-    /// Waits for the encrypted connection.
+    /// Waits for the encrypted connection and the channel in it.
     pub async fn connected(&self) -> Result<()> {
         let mut state = self.state.clone();
         let s = *state
@@ -173,15 +173,20 @@ impl Peer {
             })
             .await?;
         ensure!(s == PeerConnectionState::Connected, "Keine Verbindung");
+        while !self.is_connected()? {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await
+        }
         Ok(())
     }
+    /// The channel opens a moment after the encryption stands. What is sent in
+    /// between is lost.
     pub fn is_connected(&self) -> Result<bool> {
         let s = *self.state.borrow();
         ensure!(
             !matches!(s, PeerConnectionState::Failed | PeerConnectionState::Closed),
             "Keine Verbindung"
         );
-        Ok(s == PeerConnectionState::Connected)
+        Ok(s == PeerConnectionState::Connected && self.channel.state() == DataChannelState::Open)
     }
     /// Read from the finished handshake, not from what the broker passed on.
     pub async fn identities(&self) -> Result<Identities> {
